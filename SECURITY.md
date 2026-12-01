@@ -3,7 +3,9 @@
 ## What this plugin does with untrusted input
 
 The VRMod Tags plugin reads thirteen third-party websites on a schedule
-(`BaseVrModParser.FetchStringAsync` is the only HTTP entry point) and turns what
+(`BaseVrModParser.FetchStringAsync` is the only HTTP entry point for scraped
+source data — the plugin's own update check is a second, separate one, and
+`VrModUpdateChecker` is documented on its own below) and turns what
 it reads into Playnite library data: tags, game Links, and matching decisions.
 That input is not trusted, and the threat model the code is written against:
 
@@ -39,6 +41,74 @@ That input is not trusted, and the threat model the code is written against:
   and honouring that would silently switch sources off and leave the user
   with an empty tag set and no explanation. Reading the file for its load
   request and not the path rules is a stated position, not an oversight.
+
+## The plugin's own update check
+
+The updater is a second network surface, and it is deliberately not built
+like the scrapers. The scrapers talk to attacker-chosen sites; this one has
+exactly one peer, GitHub, on a host the code names. So the interesting
+adversary here is not "a hostile website" but a network attacker, or a
+compromised release on this repository.
+
+**What it sends.** One unauthenticated `GET` to
+`api.github.com/repos/evoc/playnite-vrmods-tag-plugin/releases`, with a fixed
+`User-Agent` that names the plugin and nothing else. No library data, no game
+names, no plugin settings, no machine identifier leaves the machine. What the
+request does reveal is that this plugin is installed, and — because the
+request is what it is — which GitHub repository it belongs to. The check is
+switched off in the settings for anyone who does not want that, and switching
+it off does not disable the manual check, which he starts himself.
+
+**What it accepts.** A response is only used when every one of these holds:
+
+- **https, and only the host the code asked for.** `AllowAutoRedirect` is
+  `false` on the updater's own `HttpClient`; hops are followed explicitly,
+  capped at `MaxRedirectHops`, and each hop's host is re-checked against a
+  pinned list before the next request. The listing may come only from
+  `api.github.com`; a package's bytes only from `github.com` or
+  `release-assets.githubusercontent.com` (measured against this repository's
+  own releases: the API's `browser_download_url` is on `github.com`, which
+  answers `302` to a signed URL on the second) plus the legacy
+  `objects.githubusercontent.com`. A URL carrying credentials
+  (`https://api.github.com@host/`) is refused, and so is any non-https scheme.
+- **Volume is capped, and enforced while streaming, not only from the header**:
+  1 MB for the listing body (`MaxListingJsonBytes`) and 64 MB for a package
+  (`MaxPackageBytes`), the latter checked against the declared length *and*
+  again on every chunk read — a server that declares one size and sends more is
+  stopped, not trusted. A package that trips the limit is deleted.
+- **Untrusted fields are bounded at what each one is** (a URL, a file name, a
+  date, prose), release notes are sanitised for `TextBlock` (newlines folded,
+  tabs and no-break spaces to spaces, zero-width characters dropped) and capped
+  per release and in total.
+- **A release counts as an update only** when it is published (not draft, not
+  prerelease), its tag parses as a three-part version, and it carries a `.pext`
+  asset whose download URL passes the host list. A higher version than the
+  installed one is required; a lower or equal one is not an update.
+- **The asset's name never decides where a file goes.** It is reduced with
+  `Path.GetFileName` before it is used, and the download target is built by the
+  plugin inside its own data directory (`ExtensionsData/<plugin id>/updates/`).
+
+**What it does with the package.** It hands the file to the OS shell, which is
+the same path a double-clicked `.pext` takes: Playnite shows its own
+confirmation and installs on the next start. The plugin never replaces its own
+files, never writes into the extension directory, and cannot restart Playnite.
+A download the user never handed over is deleted; the one queued for install is
+kept until the install has landed, because that is the exact path Playnite
+installs from.
+
+**The residual risk, stated plainly.** There is no code signing and no
+checksum verification on the package. The trust anchor is TLS to GitHub plus
+the user's own confirmation in Playnite's dialog. So:
+
+- a **network attacker who has broken TLS** (a rogue certificate, not a
+  man-in-the-middle against a correct one) can serve a package — and Playnite
+  will still ask before installing it;
+- **whoever controls releases on this repository** can ship whatever the plugin
+  will install, which is true of every add-on in this ecosystem.
+
+A digest published on the same repository would not defend against either:
+the same hand that replaces the release replaces the digest. It is not
+implemented rather than pretending to be a control.
 
 ## Supported versions
 

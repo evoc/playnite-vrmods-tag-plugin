@@ -187,7 +187,7 @@ game.TagIds?.Remove(tag.Id);
 // review dialog lands at the next scan. (The callers are named, not numbered:
 // every line reference here had drifted by 100 to 600 lines within a week of
 // being written, and a wrong line number is worse than none.)
-internal List<Game> FindGamesByIndex(VrModEntry entry)   // :1164-1311
+internal List<Game> FindGamesByIndex(VrModEntry entry)   // :1202-1304
 {
     // 1. A mapping somebody already decided
     //    (_decidedListingGames, keyed by every listing key this entry
@@ -216,9 +216,9 @@ on game, or no Steam ID on source entry):
    (`source/VrModTagService.cs:844`), the same rules in one
    allocation-light pass, held equal to the canonical one by the
    differential test `NormalizeForMatchFast_MatchesCanonicalNormalize`
-   (`tests/Unit/VrModNameMatcherTests.cs:572`, `VrModNameMatcherTests`)
+   (`tests/Unit/VrModNameMatcherTests.cs:668`, `VrModNameMatcherTests`)
 2. **Exact match** — the exact normalized-name lookup (`FindGamesByIndex`
-   step 3, `VrModTagService.cs:1203-1222`): every game
+   step 3, `VrModTagService.cs:1241-1253`): every game
    sharing the name, unless the App IDs conflict
 3. **Levenshtein similarity** — `VrModNameMatcher.ComputeSimilarity`
    (`VrModNameMatcher.cs:184`), returned only at or above

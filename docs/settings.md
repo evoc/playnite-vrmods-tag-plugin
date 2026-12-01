@@ -6,7 +6,9 @@ settings** → **Metadata Sources** → **VRMod Tags**. Playnite's
 main **Settings** window does *not* contain add-on settings —
 if you don't see the plugin there, you're in the wrong window.
 
-![The settings page](img/settings.png)
+![The settings page in Playnite's Add-ons window, from the Help button and the
+scan actions through the Sources table, the scan settings and the Plugin updates
+group](img/settings.png)
 
 ## Top of the page
 
@@ -67,9 +69,62 @@ the source takes no part in startup, scheduled, or **Full Scan** runs.
   review; 100% = exact names only. The default is 80%.
 - **Scan interval** — how often Playnite automatically re-checks every enabled
   source for new VR mod listings. A preset ladder from 15 minutes to 30
-  days, plus **Never**. The default is 7 days. Only runs while Playnite
-  is open — closing it stops the schedule; a scan runs on next startup.
+  days, plus **Never**. The default is 7 days. Only runs while Playnite's
+  **desktop app** is open — closing it stops the schedule; a scan runs on next
+  startup, and none in [fullscreen mode](getting-started.md#fullscreen-mode).
 - **Cache duration (minutes)** — how long a downloaded source
   listing is kept before the next scan re-downloads it (60 = 1
   hour). The default is 10. Used by every scan (startup + scheduled +
-  single-game on install), which only run while Playnite is open.
+  single-game on install), which only run while Playnite's desktop app is open.
+
+## Plugin updates
+
+![The Plugin updates group: the automatic check toggle with its explanation, and
+the Manual check row holding Check now and Update log](img/plugin-updates.png)
+
+- **Automatic check → Tell me when a new version of VRMod Tags is out** —
+  after a background scan (the one at Playnite startup, or the scheduled
+  one) the plugin also looks at its own releases. When a newer version is
+  out you get a notification in Playnite's bell, and clicking that
+  notification opens the same window the button below opens. The check
+  only asks GitHub which versions exist: it never downloads or installs
+  anything on its own. On by default; switching it off leaves the check
+  below working.
+- **Manual check → Check now** — opens the update window straight away.
+  It shows the version you have installed, the newest published version,
+  and the change messages of every version in between. Its action button
+  downloads that release — checking its size and its published checksum
+  first — and hands it to Playnite, which then asks you to confirm and to
+  restart: the same confirmation you get when you double-click a `.pext`
+  yourself. While a check or a download runs, **Cancel** stops it, and
+  **Open releases page** shows the same notes in your browser. See
+  [getting-started.md](getting-started.md#updating).
+- **Manual check → Update log** — opens the plugin's own record of its
+  updates: one line per step (a check and what it found, a download with its
+  size and whether its checksum verified, the hand-off to Playnite, a
+  cancellation), oldest first. From there you can **Copy** the whole thing, **Open
+  in editor**, or **Delete log**. It is a plain text file in the plugin's data
+  folder (`update.log`), separate from Playnite's shared `extensions.log` on
+  purpose: that one holds every other extension's lines and Playnite rotates it
+  by size without asking, so it is neither filtered nor deletable by us. The same
+  lines still go to `extensions.log`.
+
+![The update log window: one entry, its count in the status bar, and the
+Copy, Open in editor and Delete log buttons](img/update-log.png)
+
+The figure leaves out the window's header line, which names the full path of
+`update.log` — that path is different on every machine, so it is worth seeing in
+the window rather than here.
+
+Playnite's own "some add-ons have updates" list cannot show this plugin:
+that list contains only the official add-on database, and submissions
+there are on hold until the new portal ships. So the plugin checks its own
+releases instead — and Playnite still does the installing.
+
+The downloaded package is kept in the plugin's own data folder and deleted
+on the next Playnite start, once the new version is installed. On that first
+start the plugin also reports the outcome once in Playnite's bell — that the new
+version is running, or that the downloaded update has still not been installed —
+and clicking it opens the update log. Otherwise it stays quiet.
+
+See [getting-started.md](getting-started.md#updating).

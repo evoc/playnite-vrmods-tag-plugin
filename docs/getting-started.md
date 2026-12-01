@@ -20,7 +20,8 @@ or click the **Add-ons** icon in Playnite's toolbar) under
 ## What happens on install and on the first scan
 
 Installing the add-on doesn't change anything in your library yet.
-As soon as Playnite starts with the add-on installed, it runs a scan:
+As soon as Playnite's **desktop app** starts with the add-on installed, it runs
+a scan:
 
 - It downloads the listing of every **enabled** source (the
   first run does the downloads; afterwards each listing is cached
@@ -49,7 +50,7 @@ settings page says what happened (e.g. a source that returned no data).
 
 The plugin scans automatically:
 
-- **at Playnite startup**,
+- **at desktop-app startup**,
 - **when you add a game to your library** — that game is scanned in the
   background, with no window: the tags your saved decisions back are written,
   and a pairing nobody was asked about is left alone until you review it,
@@ -76,6 +77,24 @@ enabled source and re-applies what your saved decisions back, without a dialog �
 the fast "update my tags" action. Pairings you never decided are not applied by
 it; they wait in the review list.
 
+## Fullscreen mode
+
+The add-on works in Playnite's **desktop app** only. Start Playnite in
+**fullscreen** mode and it stays inactive: no startup scan, no scan schedule, no
+**VRMod Tags** menus, no dialogs.
+
+That is deliberate. Fullscreen loads add-ons the same way the desktop app does,
+so the add-on used to run its whole startup scan there and offer **Scan...** —
+while fullscreen shows no tags at all. It spent your startup producing something
+you could not see, and the windows it opened were built for a mouse on a screen
+driven by a controller. Games added while in fullscreen are picked up by the next
+desktop-app start, which is also the first moment their tags can appear.
+
+Playnite gives add-ons no switch for this: an add-on is loaded in both modes
+(only *themes* come in desktop and fullscreen variants), so the add-on declines
+fullscreen itself. When that happens, one line in Playnite's `extensions.log`
+says so.
+
 ## When a source is down, or you cancel a scan
 
 A scan that cannot reach one of its sources does not stop. The sources that
@@ -101,6 +120,8 @@ nothing to cancel.
 
 The plugin adds two submenus to Playnite, both titled **VRMod Tags** — one under
 the main menu's **Extensions**, one in the context menu of a game or selection.
+Neither appears in [fullscreen mode](#fullscreen-mode), where the add-on does
+nothing at all.
 
 Anything you start from these menus answers in a **window**: a menu closes the
 moment you click it, so a result with nothing else on screen to carry it would
@@ -118,8 +139,7 @@ something did not work, the window says so and the cause is in Playnite's
   does not finish, the window says so, and `extensions.log` holds the cause.
 - **Settings...** — opens this plugin's page in the **Add-ons** window (see the
   note under [Installing](#installing): add-on settings are not in Playnite's
-  main **Settings** window). The item is not offered in fullscreen mode, where
-  there is no settings page to open.
+  main **Settings** window).
 
 ![The Extensions menu with the plugin's Scan and Settings items](img/extensions-menu.png)
 
@@ -171,7 +191,99 @@ once — see [Review dialog](review.md).
 
 ## Updating
 
-Double-click the new `.pext` — the same flow as the first install.
+Playnite's own "some add-ons have updates" list cannot show this
+plugin. That list is built from Playnite's official add-on database,
+and submissions there are on hold until the new portal ships — so the
+plugin is not in it, and no plugin can add itself. Instead the plugin
+checks its own releases, and Playnite still does the installing.
+
+Two ways to hear about a new version:
+
+- **Automatically.** After a background scan (the one at Playnite
+  startup, or the scheduled one) the plugin also looks at its own
+  **Releases** page. When a newer version is out, a notification
+  appears in Playnite's bell. Clicking it opens the update window.
+  This does not download or install anything by itself, and you can
+  switch it off in the settings (see
+  [settings.md](settings.md#plugin-updates)).
+- **When you ask.** In the plugin's settings, **Check now** opens the
+  same window straight away. The **Update log** button beside it opens
+  the record of what the plugin has done about updates so far.
+
+That window shows the version you have installed, the newest published
+version, and what changed between them — the release notes cut down to
+their change messages, so the parts a release writes for itself
+(comparison links, the list of merged pull requests, checksums) do not
+fill the box. If you skipped more releases than fit, the last line says
+how many were left out and points at the **Open releases page** button,
+which lists every one of them.
+
+Four controls, and only one of them changes anything:
+
+- **Open releases page** — opens this release in your browser. Read the
+  notes there, or install from there. Never touches your installation.
+- **The action button** — downloads the newest release. Its caption is
+  always what is happening right now: `Checking…`, `Check again`,
+  `Up to date`, `Download 1.5.1 (2.0 MB)`, `Downloading… 40%`,
+  `Opening Playnite…`. Playnite then asks you to confirm and to restart,
+  exactly as if you had double-clicked the package yourself. Nothing is
+  installed before you confirm, and the plugin cannot restart Playnite
+  for you.
+- **Cancel** — shown only while a check or a download is in flight. It
+  stops that request, a half-downloaded file is thrown away, and the
+  window stays open with the answer it had before.
+- **Close** — closes the window. Anything still running stops with it,
+  and a package that finished after you left is deleted instead of being
+  quietly queued for install.
+
+Before the package reaches Playnite it is checked: its size has to be the
+one GitHub reported, and its SHA-256 has to match the one the release
+publishes. A file that matches neither way is deleted, and the window
+says so — the comparison is what proves the download is the file this
+release published, and a release that publishes no checksum (the older
+ones do not) is handed over with that said out loud instead.
+
+Every update step is also written to a log of the plugin's own. Open it with
+**Update log** in the settings, or by clicking the notification that follows an
+update. It is a plain text file
+(`%APPDATA%\Playnite\ExtensionsData\<plugin id>\update.log`), one line per
+step, oldest first:
+
+```text
+2026-11-30 12:50:42|INFO|update check: installed 1.2.0, newest 1.5.1, 7 release(s) to fetch
+2026-11-30 12:51:13|INFO|downloaded VRMod.Tags-1.5.1.pext (2,072,252 bytes); sha256 c4937f2b… matches the digest this release publishes
+2026-11-30 12:51:15|INFO|handed the update package to Playnite for installation
+```
+
+The window shows those lines and offers three things. **Copy** takes the whole
+log, and it reports "copied" only after reading the text back out of the
+clipboard — so what you paste is known to be what was logged. **Open in editor**
+hands the file to whatever your machine uses for `.log`. **Delete log** asks
+first, then removes the file.
+
+Why the plugin keeps its own file rather than pointing you at Playnite's
+`extensions.log`: that one holds every other extension's lines as well, and
+Playnite rotates it by size without asking a plugin — on a full scan it fills
+within minutes, so the record of your update would be gone by the time you went
+looking for it. And deleting it would delete other extensions' history, which is
+not this plugin's to delete. The same sentences still go to `extensions.log` for
+anyone reading the update alongside the rest of the plugin.
+
+After Playnite restarts, the plugin reports the outcome in the bell, once: that
+the new version is installed, or that the downloaded update has still not been
+installed (its restart was declined, or Playnite's installer refused the
+package). Clicking either one opens the log. On every other start, when nothing
+landed and nothing is waiting, it says nothing.
+
+You can always do it the old way: download the new `.pext` from the
+releases page and double-click it — the same flow as the first install.
+
+The downloaded package is kept in the plugin's own data folder
+(`%APPDATA%\Playnite\ExtensionsData\<plugin id>\updates\`) rather than
+in Playnite's temporary directory, and it is deleted on the next
+Playnite start, once the new version is installed. Uninstalling the
+plugin removes whatever is left there.
+
 Your settings and your saved decisions survive the update.
 
 ## Uninstalling

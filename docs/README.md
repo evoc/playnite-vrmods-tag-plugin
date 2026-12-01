@@ -17,7 +17,9 @@ and adds a link to the mod page, so VR-playable games are always easy to find.
    from the project's GitHub Releases page and double-click it.
    Playnite asks for confirmation and installs the add-on; a
    restart is required (the package is applied on the next startup).
-2. **First scan** — Playnite starts scanning right after the restart.
+2. **First scan** — Playnite's **desktop app** starts scanning right after the
+   restart. (The add-on does nothing in Playnite's
+   [fullscreen mode](getting-started.md#fullscreen-mode).)
    When the scan finds matches, Playnite posts a notification —
    the bell in the title bar gets a badge and the panel says:
 
@@ -38,6 +40,6 @@ and adds a link to the mod page, so VR-playable games are always easy to find.
 | --- | --- |
 | [Getting started](getting-started.md) | Installation, what happens on install and first scan, automatic scans, the plugin's two menus, the bell notification, updating, uninstalling. |
 | [Review dialog](review.md) | Every column, the status values, accept/reject, filters, sorting, the columns menu, bulk actions, and resetting all decisions. |
-| [Settings](settings.md) | The Sources grid column by column, source health, the fuzzy-match threshold, scan interval, cache duration, and the Help button. |
+| [Settings](settings.md) | The Sources grid column by column, source health, the fuzzy-match threshold, scan interval, cache duration, the plugin's own update check, its update log, and the Help button. |
 | [Tags & data sources](tags.md) | Every tag the plugin can apply, what it means, how a tag comes off again, and the community sources this plugin is built on. |
 | [For developers](for-developers.md) | Where the developer documentation lives. |

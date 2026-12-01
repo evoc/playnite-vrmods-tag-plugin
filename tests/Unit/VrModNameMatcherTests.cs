@@ -83,7 +83,7 @@ namespace PlayniteVRMods.Tests.Unit
         }
 
         // Three canonicalizations the key needs to be a fair comparison, each pinned by the real name
-        // that motivated it (measured with PlayniteVRmods-dev/tools/NormRules over a real library).
+        // that motivated it (measured over a real library with a throwaway normalizer harness).
         //
         // Spacing: stripping a word or turning a dash into a space leaves a hole in the key, and one
         // game entered twice with different spacing then sits on two keys - a catalog entry tags one

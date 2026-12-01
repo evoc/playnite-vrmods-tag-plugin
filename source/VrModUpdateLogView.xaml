@@ -1,0 +1,146 @@
+<Window x:Class="Playnite.VRMods.VrModUpdateLogView"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="clr-namespace=Playnite.VRMods"
+        Title="VRMod Tags: update log"
+        Width="720" Height="520" MinHeight="320" MinWidth="520"
+        WindowStartupLocation="CenterOwner"
+        ShowInTaskbar="False"
+        ResizeMode="CanResize"
+        Style="{DynamicResource VrUpdateLogWindowStyle}">
+    <!--
+        The plugin's own update history, in a window: what was checked, what was downloaded and
+        verified, what was handed to Playnite, and what failed - oldest entry at the top, newest at
+        the bottom, one entry per line.
+
+        This shows the plugin's OWN file (ExtensionsData\<id>\update.log), not Playnite's shared
+        extensions.log. That is deliberate and is the reason the window exists: the shared file holds
+        every extension's lines, its level, size cap and rotation are Playnite's alone (a full scan
+        writes a few hundred kilobytes a minute and the whole retained window is gone inside an
+        hour), and deleting it would delete other extensions' history. Here the user sees only the
+        update, and what he deletes is only ours.
+
+        Opened from the post-update notification's click, and from the settings page's "Update log"
+        button - a notification disappears on its own, so a log reachable only from one would be
+        half a feature.
+
+        Four things the user can do with the text: read it, copy all of it, open the file in whatever
+        his machine has for plain text, and delete it. The copy says what it did rather than assuming
+        it worked (see the code-behind's TryCopyToClipboard); the delete asks first and removes the
+        log file only, never the folder that holds settings and any queued package.
+
+        The window chrome is the same close-only clone of Playnite's window style the other dialogs
+        use (the plugin cannot reference Playnite's app assembly, so the chrome is cloned per
+        window). Every brush and font resolves from the active Playnite theme through
+        DynamicResource, so it follows the user's theme.
+    -->
+    <Window.Resources>
+        <ResourceDictionary>
+            <!--
+                Close-only clone of the update dialog's chrome: themed background, 1px border,
+                WindowChrome title bar with the Marlett-glyph close button. Everything the user needs
+                here is in the content; the extra buttons live in the content area's button row so
+                they pick up the theme's button style like the rest of the plugin's UI.
+            -->
+            <Style x:Key="VrUpdateLogWindowStyle" TargetType="Window">
+                <Setter Property="Background" Value="{DynamicResource WindowBackgourndBrush}" />
+                <Setter Property="BorderThickness" Value="1" />
+                <Setter Property="TextOptions.TextFormattingMode" Value="Ideal" />
+                <Setter Property="TextOptions.TextRenderingMode" Value="Auto" />
+                <Setter Property="WindowChrome.WindowChrome">
+                    <Setter.Value>
+                        <WindowChrome CaptionHeight="25" CornerRadius="0" ResizeBorderThickness="4"
+                                      NonClientFrameEdges="None" UseAeroCaptionButtons="False" GlassFrameThickness="0"/>
+                    </Setter.Value>
+                </Setter>
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="{x:Type Window}">
+                            <AdornerDecorator>
+                                <Border x:Name="WindowBorder" BorderBrush="{DynamicResource PopupBorderBrush}" CornerRadius="0"
+                                        BorderThickness="{TemplateBinding BorderThickness}"
+                                        Background="{TemplateBinding Background}">
+                                    <Grid>
+                                        <ContentPresenter Margin="0,25,0,0"/>
+                                        <DockPanel DockPanel.Dock="Top" LastChildFill="False">
+                                            <!--
+                                                This inner DockPanel is load-bearing, not redundancy. The outer one
+                                                sits in a Grid cell, where DockPanel.Dock="Top" is ignored, so it
+                                                fills the window; only a second docking level gives the title bar a
+                                                strip of its own height. Drop it and the title becomes a full-height
+                                                left column, and its VerticalAlignment="Center" paints the window
+                                                title across the middle of the log instead of in the caption. The
+                                                review dialog, source log dialog and update dialog nest the same way.
+                                            -->
+                                            <DockPanel DockPanel.Dock="Top" LastChildFill="False">
+                                                <TextBlock Text="{TemplateBinding Title}" DockPanel.Dock="Left" Margin="10,3,0,0" VerticalAlignment="Center"
+                                                           Opacity="0.75" Style="{DynamicResource BaseTextBlockStyle}" x:Name="PART_TextTitle" />
+                                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="0,3,5,0">
+                                                    <Button Style="{DynamicResource WindowBarButton}" Content="r" x:Name="PART_ButtonClose" Click="CloseButton_Click"/>
+                                                </StackPanel>
+                                            </DockPanel>
+                                        </DockPanel>
+                                    </Grid>
+                                </Border>
+                            </AdornerDecorator>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+
+            <Style x:Key="LogLabel" TargetType="TextBlock">
+                <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
+                <Setter Property="FontFamily" Value="{DynamicResource FontFamily}" />
+                <Setter Property="FontSize" Value="{DynamicResource FontSizeSmall}" />
+            </Style>
+        </ResourceDictionary>
+    </Window.Resources>
+
+    <Grid Margin="12,8,12,10">
+        <Grid.RowDefinitions>
+            <!-- 0: where this file is (so "open in editor" is not a mystery) -->
+            <RowDefinition Height="Auto"/>
+            <!-- 1: the log itself - the stretchy element -->
+            <RowDefinition Height="*"/>
+            <!-- 2: the buttons, and what the last one did -->
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <!-- The file's own path. Read-only TextBox rather than a TextBlock so it can be selected and
+             copied out (a WPF TextBlock on .NET Framework is not selectable) - the path is the thing
+             a user pastes into a support message. -->
+        <TextBox x:Name="PathText" Grid.Row="0" Margin="0,0,0,6"
+                 IsReadOnly="True" BorderThickness="0" Background="Transparent" Padding="0"
+                 Foreground="{DynamicResource TextBrush}"
+                 FontFamily="{DynamicResource FontFamily}" FontSize="{DynamicResource FontSizeSmall}"
+                 TextWrapping="NoWrap" IsReadOnlyCaretVisible="False"
+                 VerticalScrollBarVisibility="Hidden" HorizontalScrollBarVisibility="Hidden"/>
+
+        <!-- The log. Read-only TextBox (not TextBlock) for the same reason: it must be selectable and
+             copyable by hand as well as by the Copy button. Consolas, because every entry is
+             timestamp|SEVERITY|text and the columns lining up is what makes a dozen entries scannable.
+             Auto-scrolls to the newest entry when it is opened (see the code-behind). -->
+        <Border Grid.Row="1" BorderBrush="{DynamicResource PopupBorderBrush}" BorderThickness="1" Padding="8">
+            <TextBox x:Name="LogText"
+                     IsReadOnly="True" BorderThickness="0" Background="Transparent"
+                     Foreground="{DynamicResource TextBrush}"
+                     FontFamily="Consolas" FontSize="{DynamicResource FontSizeSmall}"
+                     TextWrapping="Wrap" AcceptsReturn="True" IsReadOnlyCaretVisible="False"
+                     VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"/>
+        </Border>
+
+        <DockPanel Grid.Row="2" LastChildFill="False" Margin="0,8,0,0">
+            <!-- Says what the last button did, in the user's words. Left-aligned so it reads as the
+                 answer to the buttons on the right. -->
+            <TextBlock x:Name="StatusText" DockPanel.Dock="Left" VerticalAlignment="Center"
+                       TextWrapping="Wrap" Style="{StaticResource LogLabel}" Text=""/>
+
+            <Button x:Name="DeleteButton" DockPanel.Dock="Right" Content="Delete log"
+                    MinWidth="90" Margin="8,0,0,0" Click="DeleteButton_Click"/>
+            <Button x:Name="OpenButton" DockPanel.Dock="Right" Content="Open in editor"
+                    MinWidth="110" Margin="8,0,0,0" Click="OpenButton_Click"/>
+            <Button x:Name="CopyButton" DockPanel.Dock="Right" Content="Copy"
+                    MinWidth="70" Click="CopyButton_Click"/>
+        </DockPanel>
+    </Grid>
+</Window>

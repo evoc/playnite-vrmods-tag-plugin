@@ -37,6 +37,8 @@ namespace Playnite.VRMods
     /// - EnableSteamCuratorUEVR: Whether to fetch the Steam Curator "UEVR Compatibility" list (default: true)
     /// - EnableSteamCuratorVorpX: Whether to fetch the Steam Curator "VorpX Games" list (default: true)
     /// - CacheDurationMinutes: How long to cache fetched entries (default: 10)
+    /// - CheckForUpdatesDuringScan: Whether a background scan also checks this plugin's own
+    ///   releases for a newer version (default: true; the settings page's "Check now" works either way)
     ///
     /// Non-serialized properties (marked with [DontSerialize]):
     /// - PreviouslyTaggedGames: List of game IDs that were tagged in the last scan
@@ -357,6 +359,25 @@ namespace Playnite.VRMods
         {
             get => _cacheDurationMinutes;
             set => SetValue(ref _cacheDurationMinutes, value);
+        }
+
+        /// <summary>
+        /// Whether the background scans (startup and the scheduled one) also check this plugin's own
+        /// GitHub releases for a newer version.
+        ///
+        /// Default: true. An update is only ever *offered* — a bell notification whose click opens the
+        /// update dialog, where the user decides. Nothing downloads, installs or restarts without that.
+        ///
+        /// Off means no request to the update server from a scan at all; the settings page's "Check
+        /// now" button still checks when the user asks. The scan path is where a user meets this
+        /// plugin day to day, so a check that runs there is the one that actually reaches him — and the
+        /// switch exists for the user who does not want a plugin phoning anyone home unless he asks.
+        /// </summary>
+        private bool _checkForUpdatesDuringScan = true;
+        public bool CheckForUpdatesDuringScan
+        {
+            get => _checkForUpdatesDuringScan;
+            set => SetValue(ref _checkForUpdatesDuringScan, value);
         }
 
         /// <summary>
@@ -1771,6 +1792,7 @@ namespace Playnite.VRMods
             Settings.ScanIntervalMinutes = snapshot.ScanIntervalMinutes;
             Settings.FuzzyMatchThreshold = snapshot.FuzzyMatchThreshold;
             Settings.CacheDurationMinutes = snapshot.CacheDurationMinutes;
+            Settings.CheckForUpdatesDuringScan = snapshot.CheckForUpdatesDuringScan;
             Settings.EnableRototRobot = snapshot.EnableRototRobot;
             Settings.EnableFlat2VR = snapshot.EnableFlat2VR;
             Settings.EnableUeVR = snapshot.EnableUeVR;
@@ -2087,6 +2109,24 @@ namespace Playnite.VRMods
             UpdateSourceRows();
             RefreshDecisionLists();
         }
+
+        /// <summary>
+        /// Opens the plugin's update dialog from this page's "Check now" button, owned by the window
+        /// hosting the page (Playnite's Add-ons window) so the dialog lands where the user is looking.
+        /// Nothing here decides whether an update exists: the dialog asks GitHub, shows what changed
+        /// since the installed version, and only then offers to fetch it.
+        /// </summary>
+        /// <param name="owner">The window hosting this settings page, or null.</param>
+        internal void OpenUpdateDialog(Window? owner) => _plugin.ShowUpdateDialog(owner);
+
+        /// <summary>
+        /// Opens the plugin's update log from this page's "Update log" button. That log is the record of
+        /// every update attempt - checks, downloads, what was verified, hand-offs, cancellations - and
+        /// this button is the way to it that does not depend on catching a notification before it
+        /// disappears. It shows the plugin's own file, never Playnite's shared extension log.
+        /// </summary>
+        /// <param name="owner">The window hosting this settings page, or null.</param>
+        internal void OpenUpdateLog(Window? owner) => _plugin.ShowUpdateLogView(owner);
     }
 
     /// <summary>

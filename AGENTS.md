@@ -87,8 +87,13 @@ source/                       # The plugin (Playnite.VRMods.csproj, net462, WPF)
 ├── VrModReviewMatchEntry.cs # Review dialog row model
 ├── VrModReviewDialog.xaml(.cs)    # Review dialog (filter, sort, columns, decisions)
 ├── ErrorToBrushConverter.cs # WPF converter (source health → brush)
+├── VrModUpdateChecker.cs    # Its own releases: newest version, change messages, the package
+├── VrModUpdateDialog.xaml(.cs) # Update window: installed vs newest, notes, download hand-off
+├── VrModUpdateLog.cs        # The plugin's own update log file: format, budgets, read, clear
+├── VrModUpdateLogger.cs     # Wraps Playnite's logger: every line there, INFO/WARN/ERROR here
+├── VrModUpdateLogView.xaml(.cs) # Log window: read-only body, Copy, Open in editor, Delete log
 ├── Parsers/                 # One parser per source (12 files, see below)
-├── Settings/VrModSettingsView.xaml(.cs)  # Settings page (Sources grid + scan settings)
+├── Settings/VrModSettingsView.xaml(.cs)  # Settings page (Sources grid + scan settings + plugin updates)
 ├── Styles/PlayniteTheme.xaml# Playnite-like WPF styles
 ├── Properties/AssemblyInfo.cs   # InternalsVisibleTo(tests) only (no version here)
 ├── icon.png                 # Plugin icon

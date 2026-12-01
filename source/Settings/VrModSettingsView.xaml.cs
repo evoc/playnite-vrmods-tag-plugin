@@ -89,6 +89,70 @@ namespace Playnite.VRMods
         }
 
         /// <summary>
+        /// Opens the plugin's update dialog from the "Check now" button. Owned by the window hosting
+        /// this settings page (Playnite's Add-ons window), the same ownership the last-run dialog uses,
+        /// so the dialog sits on top of the window the user is looking at and that window is dimmed and
+        /// undimmed correctly.
+        ///
+        /// The dialog does the asking — it fetches the newest release, shows what changed since the
+        /// installed version, and only then offers to download. A settings page must not crash over a
+        /// dialog that will not open, so a failure here is told to the user, not thrown into Playnite's
+        /// click handler.
+        /// </summary>
+        /// <param name="sender">The clicked Button.</param>
+        /// <param name="e">RoutedEventArgs.</param>
+        [System.Diagnostics.CodeAnalysis.SuppressMessage(
+            "Design", "CA1031:Do not catch general exception types",
+            Justification = "Playnite's UI handler for a settings button: everything between here and the dialog is WPF window creation and Playnite's own dialog plumbing, none of which this page can classify, and letting any of it escape takes Playnite's settings window down with it.")]
+        private void OnCheckForUpdateClick(object sender, RoutedEventArgs e)
+        {
+            e.Handled = true;
+            if (DataContext is not VrModSettingsViewModel model)
+                return;
+
+            try
+            {
+                model.OpenUpdateDialog(Window.GetWindow(this));
+            }
+            catch (System.Exception ex)
+            {
+                // The button did not open its window. A modal box is where the answer belongs: he
+                // clicked here, so this is where he is looking (the same reasoning as the plugin's
+                // TellMenu), and a silent button is worse than a plain one.
+                Playnite.SDK.API.Instance.Dialogs.ShowMessage(
+                    $"VRMod Tags could not open its update window:\n\n{ex.Message}", "Plugin updates");
+            }
+        }
+
+        /// <summary>
+        /// Opens the plugin's update log from the "Update log" button. Same ownership and the same
+        /// failure handling as <see cref="OnCheckForUpdateClick"/>: the window belongs to the Add-ons
+        /// window the user is looking at, and a window that will not open says so where he clicked
+        /// rather than doing nothing.
+        /// </summary>
+        /// <param name="sender">The clicked Button.</param>
+        /// <param name="e">RoutedEventArgs.</param>
+        [System.Diagnostics.CodeAnalysis.SuppressMessage(
+            "Design", "CA1031:Do not catch general exception types",
+            Justification = "Playnite's UI handler for a settings button: everything between here and the window is WPF window creation and Playnite's own dialog plumbing, none of which this page can classify, and letting any of it escape takes Playnite's settings window down with it.")]
+        private void OnUpdateLogClick(object sender, RoutedEventArgs e)
+        {
+            e.Handled = true;
+            if (DataContext is not VrModSettingsViewModel model)
+                return;
+
+            try
+            {
+                model.OpenUpdateLog(Window.GetWindow(this));
+            }
+            catch (System.Exception ex)
+            {
+                Playnite.SDK.API.Instance.Dialogs.ShowMessage(
+                    $"VRMod Tags could not open its update log:\n\n{ex.Message}", "Plugin updates");
+            }
+        }
+
+        /// <summary>
         /// Opens a URL in the user's default browser. Failures are silently ignored.
         /// </summary>
         /// <param name="url">The URL to open.</param>

@@ -45,6 +45,11 @@ page of its own for the game.
   a game's own context menu to check these games for mods, reject the VR mods
   assigned to them, or reset your decisions for them.
 - **A run log** — what each source returned, what failed and why, per scan.
+- **Stays up to date** — tells you when a newer version of the plugin is
+  out, shows what changed since the version you have, and hands the new
+  package to Playnite to install. Playnite's own add-on update list cannot
+  carry this plugin (see [Related projects](#related-projects)), so the
+  plugin checks its own releases instead.
 - **Clean uninstall** — every tag, link, queued
   change and setting the plugin added is removed.
 
@@ -229,6 +234,14 @@ Playnite's built-in add-on browser: submissions to the official
 [add-on database](https://github.com/JosefNemec/PlayniteAddonDatabase)
 are on hold until the new portal that ships with Playnite 11 and is
 backported to 10, so each one is installed from its own **Releases** page.
+
+That also keeps this plugin out of Playnite's "some add-ons have updates"
+notification, which is built from the same database — and a plugin has no
+way to add itself to it. So the plugin runs its own check against its
+releases: it posts a notification when a newer version exists, shows what
+changed since your version, and hands the downloaded package to Playnite,
+which then asks you to confirm and restart. See
+[Updating](docs/getting-started.md#updating).
 
 [tagger]: https://github.com/tmuftee/playnite-vr-mod-tagger
 [matcher]: https://github.com/SW-Fan1138/Playnite-PCVRCentralMatcher

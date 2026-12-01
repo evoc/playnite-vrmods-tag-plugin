@@ -1,0 +1,173 @@
+<Window x:Class="Playnite.VRMods.VrModUpdateDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="clr-namespace:Playnite.VRMods"
+        Title="VRMod Tags: update"
+        Width="620" Height="480" MinHeight="340" MinWidth="480"
+        WindowStartupLocation="CenterOwner"
+        ShowInTaskbar="False"
+        ResizeMode="CanResize"
+        Style="{DynamicResource VrUpdateWindowStyle}">
+    <!--
+        The plugin's own update dialog: what the installed version is, what the newest published
+        release is, what changed between them, and one button that downloads that release and hands
+        it to Playnite's installer.
+
+        Opened from two places and no more: the settings page's "Check now" button, and the click on
+        the automatic check's bell notification. Both land in the same dialog, so there is one place
+        where the user decides anything about updating.
+
+        The changelog is the stretchy element: it fills the window and grows on resize, because the
+        thing worth reading here is "what would I be installing" — and after a few skipped releases
+        that is the longest part. Everything above it is three short lines.
+
+        Everything is set from the code-behind (VrModUpdateDialog.xaml.cs); this file only holds the
+        shapes and their default (empty, collapsed) state. No color or font is hardcoded: each
+        resolves from the active Playnite theme via DynamicResource, so the dialog follows the user's
+        theme like every other Playnite window.
+
+        The window chrome is the close-only clone of Playnite's window style used by the other two
+        dialogs (the plugin cannot reference Playnite's app assembly, so the chrome is cloned per
+        window).
+    -->
+    <Window.Resources>
+        <ResourceDictionary>
+            <Style x:Key="VrUpdateWindowStyle" TargetType="Window">
+                <Setter Property="Background" Value="{DynamicResource WindowBackgourndBrush}" />
+                <Setter Property="BorderThickness" Value="1" />
+                <Setter Property="TextOptions.TextFormattingMode" Value="Ideal" />
+                <Setter Property="TextOptions.TextRenderingMode" Value="Auto" />
+                <Setter Property="WindowChrome.WindowChrome">
+                    <Setter.Value>
+                        <WindowChrome CaptionHeight="25" CornerRadius="0" ResizeBorderThickness="4"
+                                      NonClientFrameEdges="None" UseAeroCaptionButtons="False" GlassFrameThickness="0"/>
+                    </Setter.Value>
+                </Setter>
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="{x:Type Window}">
+                            <AdornerDecorator>
+                                <Border x:Name="WindowBorder" BorderBrush="{DynamicResource PopupBorderBrush}" CornerRadius="0"
+                                        BorderThickness="{TemplateBinding BorderThickness}"
+                                        Background="{TemplateBinding Background}">
+                                    <Grid>
+                                        <ContentPresenter Margin="0,25,0,0"/>
+                                        <DockPanel DockPanel.Dock="Top" LastChildFill="False">
+                                            <DockPanel DockPanel.Dock="Top" LastChildFill="False">
+                                                <TextBlock Text="{TemplateBinding Title}" DockPanel.Dock="Left" Margin="10,3,0,0" VerticalAlignment="Center"
+                                                           Opacity="0.75" Style="{DynamicResource BaseTextBlockStyle}" x:Name="PART_TextTitle" />
+                                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="0,3,5,0">
+                                                    <Button Style="{DynamicResource WindowBarButton}" Content="r" x:Name="PART_ButtonClose" Click="CloseButton_Click"/>
+                                                </StackPanel>
+                                            </DockPanel>
+                                        </DockPanel>
+                                    </Grid>
+                                </Border>
+                            </AdornerDecorator>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+
+            <!-- Muted field label (theme font, small, dimmed). -->
+            <Style x:Key="UpdateLabel" TargetType="TextBlock">
+                <Setter Property="FontFamily" Value="{DynamicResource FontFamily}" />
+                <Setter Property="FontSize" Value="{DynamicResource FontSizeSmall}" />
+                <Setter Property="Foreground" Value="{DynamicResource TextBrushDarker}" />
+            </Style>
+
+            <!-- Value text (theme font, primary color). -->
+            <Style x:Key="UpdateValue" TargetType="TextBlock">
+                <Setter Property="FontFamily" Value="{DynamicResource FontFamily}" />
+                <Setter Property="FontSize" Value="{DynamicResource FontSize}" />
+                <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
+            </Style>
+        </ResourceDictionary>
+    </Window.Resources>
+
+    <DockPanel Margin="12">
+        <!-- Footer: the releases page on the left (an escape hatch — read it in the browser, install
+             from there, or ignore this update), the one action that changes anything on the right.
+             They are separated on purpose: the left button never alters the installation. -->
+        <DockPanel DockPanel.Dock="Bottom" Margin="0,10,0,0" LastChildFill="False">
+            <Button DockPanel.Dock="Left" x:Name="ReleasesButton" Content="Open releases page"
+                    Click="ReleasesButton_Click" Padding="12,4"
+                    ToolTip="Open this plugin's releases page in your browser." />
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                <!-- The one primary action. Its caption is always the truth of the moment —
+                     "Checking…", "Check again", "Up to date", "Download 1.6.0 (2.0 MB)",
+                     "Downloading… 40%", "Opening Playnite…" — so there is no second label on the
+                     screen to contradict the button. -->
+                <Button x:Name="PrimaryButton" Content="Checking…" IsDefault="True"
+                        Click="PrimaryButton_Click" Padding="16,4" Margin="0,0,8,0"
+                        Background="{DynamicResource NormalBrush}" />
+                <!-- Only shown while a request is in flight (Checking, Downloading). The primary
+                     button is disabled then on purpose - it must not start a second download - which
+                     would leave a greyed button and no way out if the network was slower than the
+                     user's patience. Cancel stops the request and the dialog stays open on the answer
+                     it had before. Deliberately NOT IsCancel: Esc belongs to Close, and one key doing
+                     two different jobs here is how a user cancels the wrong thing. -->
+                <Button x:Name="CancelButton" Content="Cancel" Visibility="Collapsed"
+                        Click="CancelButton_Click" Padding="12,4" Margin="0,0,8,0"
+                        ToolTip="Stop the request in flight. Nothing is installed either way." />
+                <Button Content="Close" IsCancel="True" Click="CloseButton_Click" Padding="12,4" />
+            </StackPanel>
+        </DockPanel>
+
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>   <!-- installed / available -->
+                <RowDefinition Height="Auto"/>   <!-- one-line status: checking, up to date, or what failed -->
+                <RowDefinition Height="Auto"/>   <!-- changelog heading -->
+                <RowDefinition Height="*"/>      <!-- changelog box (fills; the stretchy element) -->
+            </Grid.RowDefinitions>
+
+            <!-- Versions. Two columns of label-over-value so the two numbers sit side by side and
+                 the eye compares them without reading a sentence. -->
+            <Grid Grid.Row="0" Margin="0,0,0,6">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
+
+                <TextBlock Grid.Row="0" Grid.Column="0" Text="Installed" Style="{StaticResource UpdateLabel}"/>
+                <TextBlock Grid.Row="0" Grid.Column="1" Text="Newest release" Style="{StaticResource UpdateLabel}"/>
+                <TextBlock Grid.Row="1" Grid.Column="0" x:Name="InstalledVersionText" Style="{StaticResource UpdateValue}"
+                           Margin="0,1,0,0" ToolTip="The version of VRMod Tags you have installed."/>
+                <TextBlock Grid.Row="1" Grid.Column="1" x:Name="AvailableVersionText" Style="{StaticResource UpdateValue}"
+                           Margin="0,1,0,0" ToolTip="The newest release this plugin can install for you."/>
+            </Grid>
+
+            <!-- The one line that says where the check got to: "Checking GitHub releases…",
+                 "You are up to date.", or what failed and what happens if they try again.
+                 Read-only TextBox rather than a TextBlock because an error line is the one text
+                 here a user copies into a bug report, and a WPF TextBlock cannot be selected. -->
+            <TextBox Grid.Row="1" x:Name="StatusText" Margin="0,0,0,8"
+                     IsReadOnly="True" BorderThickness="0" Background="Transparent" Padding="0"
+                     TextWrapping="Wrap" IsReadOnlyCaretVisible="False"
+                     VerticalScrollBarVisibility="Hidden" HorizontalScrollBarVisibility="Hidden"
+                     FontFamily="{DynamicResource FontFamily}" FontSize="{DynamicResource FontSize}"/>
+
+            <TextBlock Grid.Row="2" x:Name="ChangelogLabel" Text="What is new" Style="{StaticResource UpdateLabel}"
+                       Margin="0,0,0,4" Visibility="Collapsed"/>
+
+            <!-- The release notes of every version since the installed one, newest first, as plain
+                  text (never rendered as markup) in a selectable box. Collapsed until there is
+                  something to show — an up-to-date dialog must not present an empty pane as if the
+                  changelog failed to load. -->
+            <Border Grid.Row="3" x:Name="ChangelogBox" BorderBrush="{DynamicResource PopupBorderBrush}"
+                    BorderThickness="1" Padding="8" Visibility="Collapsed">
+                <TextBox x:Name="ChangelogText"
+                         IsReadOnly="True" BorderThickness="0" Background="Transparent"
+                         Foreground="{DynamicResource TextBrush}"
+                         FontFamily="{DynamicResource FontFamily}" FontSize="{DynamicResource FontSizeSmall}"
+                         TextWrapping="Wrap" AcceptsReturn="True" IsReadOnlyCaretVisible="False"
+                         VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"/>
+            </Border>
+        </Grid>
+    </DockPanel>
+</Window>
