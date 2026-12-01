@@ -395,6 +395,71 @@
                 </StackPanel>
             </GroupBox>
 
+            <!--
+                Plugin updates. Kept apart from the scan settings above: those decide how the plugin
+                looks for VR mods; this decides how the plugin tells you about itself.
+
+                One checkbox and one button. The checkbox is the automatic half (a bell item after a
+                background scan); the button is the manual half, and works whatever the checkbox says.
+                Neither installs anything: both end in the same window, which shows what is new and only
+                then offers to fetch the new package — and Playnite still asks before installing it.
+
+                Playnite's own add-on update list is not used here, and cannot be: it lists only the
+                official add-on database, which does not carry this plugin (submissions of new plugins
+                are on hold). See VrModUpdateChecker.
+            -->
+            <GroupBox Header="Plugin updates" FontSize="{DynamicResource FontSize}" Margin="0,0,0,14" Padding="8">
+                <StackPanel>
+                    <Grid Margin="0,0,0,10">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="190" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Row="0" Grid.Column="0" Text="Automatic check"
+                                   Style="{StaticResource VrText}" VerticalAlignment="Center" Margin="0,0,8,0" />
+                        <CheckBox Grid.Row="0" Grid.Column="1" Content="Tell me when a new version of VRMod Tags is out"
+                                  VerticalAlignment="Center"
+                                  IsChecked="{Binding Settings.CheckForUpdatesDuringScan, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                  ToolTip="After a background scan (startup or scheduled), the plugin also looks at its own releases on GitHub. When a newer one exists it posts a notification, and clicking that notification opens the same window the button below opens. Nothing is downloaded or installed without you." />
+                        <TextBlock Grid.Row="1" Grid.ColumnSpan="2" Margin="0,5,0,0" TextWrapping="Wrap"
+                                   Style="{StaticResource VrTextMuted}"
+                                   Text="After a background scan, the plugin also asks GitHub whether a newer version is out, and puts a notification in the bell when there is one. It never downloads or installs anything by itself, and turning this off leaves the check below working." />
+                    </Grid>
+
+                    <Grid>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="190" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Row="0" Grid.Column="0" Text="Manual check"
+                                   Style="{StaticResource VrText}" VerticalAlignment="Center" Margin="0,0,8,0" />
+                        <StackPanel Grid.Row="0" Grid.Column="1" Orientation="Horizontal">
+                            <Button Content="Check now" HorizontalAlignment="Left"
+                                    Padding="12,4" Click="OnCheckForUpdateClick"
+                                    ToolTip="Ask GitHub for the newest release, read what changed since your version, and download it if you want it." />
+                            <Button Content="Update log" HorizontalAlignment="Left" Margin="8,0,0,0"
+                                    Padding="12,4" Click="OnUpdateLogClick"
+                                    ToolTip="Show the plugin's own record of its update checks, downloads and installs. You can copy it, open it in an editor, or delete it." />
+                        </StackPanel>
+                        <TextBlock Grid.Row="1" Grid.ColumnSpan="2" Margin="0,5,0,0" TextWrapping="Wrap"
+                                   Style="{StaticResource VrTextMuted}"
+                                   Text="Opens a window with your version, the newest release, and what changed between them. Its button downloads that release and hands it to Playnite, which then asks you to confirm and restart; Cancel stops a check or a download that is in progress." />
+                        <TextBlock Grid.Row="2" Grid.ColumnSpan="2" Margin="0,5,0,0" TextWrapping="Wrap"
+                                   Style="{StaticResource VrTextMuted}"
+                                   Text="The plugin keeps its own update log: every check, download, checksum verification, hand-off to Playnite and cancellation. It also appears in the bell after a restart, when an update has finished or never landed, and clicking that opens the same window. Deleting this log never touches Playnite's own." />
+                    </Grid>
+                </StackPanel>
+            </GroupBox>
+
             <!-- Bottom padding -->
             <TextBlock Text=" " />
         </StackPanel>

@@ -164,7 +164,7 @@ with no first-match-wins category collapse (see the RototRobot fix below).
 
 | Scan | Method | Trigger | Result surface |
 | --- | --- | --- | --- |
-| **Full scan** | `VrModTagService.RunFullScanAsync` | Scan timer; Playnite startup (`OnApplicationStarted` runs a full library scan at every start, `VrModTagPlugin.cs:266`); the **Full Scan** and **Review VR Mods** buttons, which live on the plugin's own settings page — Playnite shows that page under **Add-ons → Extensions settings** for this plugin; the plugin defines no Playnite `CommandDefinition`s | Timer → a Playnite **notification**. **Full Scan** → tags applied (no dialog). **Review VR Mods** → the **review dialog** built from the source cache (no scan); only a cold cache falls back to a full scan with `reviewAll: true`. |
+| **Full scan** | `VrModTagService.RunFullScanAsync` | Scan timer; Playnite startup (`OnApplicationStarted` runs a full library scan at every desktop-mode start, `VrModTagPlugin.cs:304`; the plugin declines fullscreen entirely); the **Full Scan** and **Review VR Mods** buttons, which live on the plugin's own settings page — Playnite shows that page under **Add-ons → Extensions settings** for this plugin; the plugin defines no Playnite `CommandDefinition`s | Timer → a Playnite **notification**. **Full Scan** → tags applied (no dialog). **Review VR Mods** → the **review dialog** built from the source cache (no scan); only a cold cache falls back to a full scan with `reviewAll: true`. |
 | **New-game scan** | `VrModTagService.ScanGamesAsync` (batch; `ScanGameAsync` is the one-game case) | Two paths: `OnLibraryUpdated` → `NotifyLibraryUpdated` (diff against the known-game baseline), **and** the service's own `Database.Games.ItemCollectionChanged` / `ItemUpdated` subscriptions (`VrModTagService.cs:2654-2655`) — the latter is what catches a manually added game, which never raises `OnLibraryUpdated`. Batches are debounced 5 s (`DefaultNewGameDebounceMs`); more than `MaxPerGameScanBatch = 20` games in one batch runs **one full library scan** instead of a per-game scan. | Pending matches are **auto-applied** (tags written now, no dialog) — a game appearing in the library is not a moment to interrupt the user. The decision stays **Pending** (defined below). |
 
 > **"Auto-applied", precisely (single-game scan):** the match's **tags** are
@@ -245,7 +245,7 @@ the matches, no dialog). The timer runs it with `reviewAll: false`
 ```mermaid
 flowchart TD
     A[Playnite events] --> B[VrModTagPlugin]
-    B -->|OnApplicationStarted| T[Start scan timer<br/>+ startup scan when due]
+    B -->|OnApplicationStarted<br/>desktop mode only| T[Start scan timer<br/>+ startup scan when due]
     T -->|timer elapsed| E[RunScheduledScan<br/>full scan, notification]
     B -->|OnLibraryUpdated| C[ScanGamesAsync<br/>new games, batch]
     C -.->|more than 20 new games| G2[one full library scan]
@@ -412,7 +412,8 @@ the sequel false positives — `hl` must not match "Half-Life 2"):
    wording qualifies (`VrModNameMatcher.EditionTailWords` `:841` and
    `StripEditionTail`
 (`VrModNameMatcher.cs:878`), through `VrModTagService.EditionTailVariant`
-   `:1072`): the cut runs back from the last token, needs at least one edition
+   `VrModTagService.cs:907`): the cut runs back from the last token,
+   needs at least one edition
    word, and stops at the first word that is not packaging (`Thief Gold`
    keeps `gold`, `Outer Wilds` keeps `wilds`). Extra key, never a rewrite,
    and on the library side only — measured on 695 listing titles against
@@ -425,7 +426,7 @@ the sequel false positives — `hl` must not match "Half-Life 2"):
 3. **Length-bounded Levenshtein** — only when no exact name hit: the
    best-scoring normalized name among the candidates sharing its 3-character
    bucket prefix (`HashBucketChars = 3`, `VrModTagService.cs:71`; the bucket
-   walk is `:1263-1269`), and every game sharing *that* name (`:1293-1304`).
+   walk is `:1259-1268`), and every game sharing *that* name (`:1287-1301`).
    Score = `1 - dist/maxLen`, returned only if >= the caller-supplied
    `threshold` (`FuzzyMatchThreshold`, default `0.80f`, validated to 0.50-1.00).
 
@@ -507,7 +508,7 @@ own verdict and its own rules**, whose output is never applied:
    `MaxRomanNumeralValue` = 20 at `:587`) or `IsIdentifierToken` (`:957`)
    accepts it. A side's leftovers are judged by `PackagingWords` (`:789`) or
    an ordinal whose value the other name carries too (the leftover test is
-   `LeftoversAreAgreedWording`, `:1095`, through `IdentifierValueOf`, `:1121`).
+   `LeftoversAreAgreedWording`, `:1099`, through `IdentifierValueOf`, `:1125`).
    - no shared run → `Unrelated`;
    - **carry filter** — after dropping packaging tokens, every leftover on
      a side must be contained in the *other* side's run: a listing whose
@@ -688,6 +689,53 @@ flowchart TD
 ```
 
 ---
+
+## Staying up to date
+
+Playnite does check for add-on updates, and this plugin cannot use it.
+`Addons.CheckAddonUpdates()` asks `api.playnite.link` for every installed
+add-on id, and an id it does not know comes back empty — at which point the
+add-on is skipped without a word. That database is the only source the
+notification has, submissions of new plugins to it are on hold, and there is
+no hook by which a plugin could register itself. So the built-in "some
+add-ons have updates" list will not show this plugin, and no code in this
+repository can change that.
+
+What the plugin does instead, in `VrModUpdateChecker`:
+
+- **Ask its own publisher.** One request to the GitHub Releases API for this
+  repository. A release counts when it is published (not draft, not
+  prerelease), its tag parses as a three-part version, and it carries a
+  `.pext` asset the plugin is allowed to fetch.
+- **Compare with what is installed.** The installed version is the assembly's
+  own, rounded to three parts. Only a strictly higher version is an update.
+- **Say so, quietly.** A notification in Playnite's bell, under one fixed id,
+  so repeated scans do not stack copies of the same news. It carries no
+  download and no install — its only action opens the update window.
+- **Show what changed, then ask.** The window lists the release notes of every
+  version since the installed one and offers the download as its single
+  button.
+
+The install itself is Playnite's. The downloaded package is opened with the
+shell, which is the same path a double-clicked `.pext` takes: Playnite shows
+its own confirmation, queues the install, and applies it on the next start.
+The plugin never replaces its own files, and cannot restart Playnite.
+
+Because the download comes from the network and the resulting file is handed
+to a program that loads it as code, the rules on the way there are strict:
+https only; hosts pinned to GitHub's API and release hosts; a URL carrying
+credentials is refused; a redirect is re-checked host by host; the listing
+and each file have byte ceilings; and the asset name is reduced to a file
+name before it is ever used to build a path. `SECURITY.md` states the same
+gates from the threat side.
+
+The downloaded package lands in the plugin's own data directory
+(`ExtensionsData/<plugin id>/updates/`), not in Playnite's temp folder,
+which has one consequence the cleanup has to respect: handing a package to
+Playnite only queues it, and the install on the next start reads **that
+exact path**. So the cleanup at startup removes a package only once its
+version is installed, or once a newer download has superseded it — and never
+the file the current session handed over.
 
 ## Uninstall cleanup
 
@@ -946,7 +994,7 @@ obvious from the code and that have caused bugs before.
   **stale-tag removal is skipped if ANY enabled source failed** — otherwise a
   transient fetch failure would look like "every game from that source is now
   unmatched" and delete real tags. `failedSources` is incremented only on a
-  fetch exception and on a cancellation (`VrModTagService.cs:510`, `:518`, in
+  fetch exception and on a cancellation (`VrModTagService.cs:506`, `:514`, in
   `FetchAllEnabledSourcesAsync`), and `RunFullScanAsync` then skips stale-tag
   removal, feature reconciliation and source-link reconciliation for the
   whole run (`:1734-1744`, links at `:1875`). A **disabled** source is not
@@ -1300,6 +1348,20 @@ private void RunScanWithProgressCore(bool reviewAll, bool autoScan);
 private void RunScheduledScan();                         // timer tick
 ```
 
+**Fullscreen mode.** `Playnite.FullscreenApp` loads add-ons exactly as the
+ desktop app does — it raises the same application and library events, and it
+ fills its menus from both menu providers — but it renders no tags, so anything
+ this plugin does there is invisible to the user. There is no manifest-level
+ opt-out: `PluginProperties` carries a single field, `HasSettings`, and only
+ themes have desktop/fullscreen variants. So the plugin declines at each entry
+ point fullscreen can reach — `OnApplicationStarted`, `OnLibraryUpdated`,
+ `GetMainMenuItems`, `GetGameMenuItems` — all behind `IsFullscreenMode`
+ (`VrModTagPlugin.cs:289`), counted from Playnite's source rather than guessed.
+ `VrModFullscreenGuardTests` pins both halves: that those four decline, and that
+ `GetSettingsView` / `GetMetadataProvider` stay **unguarded**, since they are
+ reachable only from `DesktopAppViewModel` / `MetadataDownloader` — a guard on a
+ call that cannot arrive would hide a wrong assumption about Playnite.
+
 - `OnApplicationStarted` seeds the known-game baseline (`SeedKnownGames`),
   starts the scan timer, and kicks off the startup full scan.
 - `OnApplicationStopped` first checks Playnite's uninstall queue: if
@@ -1497,8 +1559,8 @@ public class VrModTagSettings
 }
 ```
 
-Every accessor is `*ByKey` — from `GetDecisionByKey` (`VrModTagSettings.cs:678`)
-to `ClearDecisionsByKey` (`:807`). Callers build the key with
+Every accessor is `*ByKey` — from `GetDecisionByKey` (`VrModTagSettings.cs:699`)
+to `ClearDecisionsByKey` (`:828`). Callers build the key with
 `VrModNameMatcher.MakeDecisionKey(sourceId, listingIdentity, gameId)` and pass it
 in. There is no
 `(sourceId, sourceGame, gameId)` overload, no `DecisionEntry` type, and no
@@ -1678,7 +1740,7 @@ a `ScrollViewer` wrapping a `StackPanel MaxWidth="980"`.
 - **Per-source status.** `SourceStatuses` is a
   `Dictionary<string, SourceStatus>` keyed by the lowercased source Id
 (`VrModTagSettings.cs:379`, keyed at `VrModTagService.cs:574`);
-`SourceStatus` (`VrModTagSettings.cs:1465`) carries `LastScanTime`,
+`SourceStatus` (`VrModTagSettings.cs:1486`) carries `LastScanTime`,
   `LastResult`, `LastEntryCount`, `LastError`, `LastChangeId`, `LastTagCount`
   / `LastTagCountApplied`, `LastLinkCount` / `LastLinkCountApplied`,
   `LastRunLog`. The whole record is `[DontSerialize]`: it lives
@@ -1857,6 +1919,8 @@ source/
 ├── VrModTagSettings.cs            # VrModTagSettings data class + VrModSettingsViewModel
 ├── ErrorToBrushConverter.cs       # WPF status-dot converter (theme keys + fallbacks)
 ├── VrModHelp.cs                   # resolves the shipped README/docs path
+├── VrModUpdateChecker.cs           # own update check: releases -> update, changelog, package rules
+├── VrModUpdateDialog.xaml(.cs)     # update window: versions, changelog, download, Playnite hand-off
 ├── WebUrl.cs                      # small URL helper
 ├── Properties/AssemblyInfo.cs
 ├── Parsers/                       # 12 parser classes for 13 registrations
@@ -1873,7 +1937,7 @@ source/
 │   ├── VorpXParser.cs
 │   └── LukeRossParser.cs
 ├── Settings/
-│   └── VrModSettingsView.xaml(.cs)# settings UI (sources grid + scan settings + scan/help buttons)
+│   └── VrModSettingsView.xaml(.cs)# settings UI (sources grid + scan settings + plugin updates)
 ├── icon.png
 └── extension.yaml
 

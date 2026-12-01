@@ -33,6 +33,11 @@ namespace Playnite.VRMods
     /// store links that appear in Playnite's "Download Metadata" UI. It also has
     /// direct event hooks (OnApplicationStarted, OnLibraryUpdated) for automatic scanning.
     ///
+    /// Desktop-only: Playnite's FullscreenApp loads plugins the way the desktop app does, and this plugin
+    /// used to run a full scan there, offer "Scan..." and open its dialogs on a controller-driven screen
+    /// that renders none of its tags. It now declines to act in fullscreen. There is no manifest-level
+    /// switch for that - see <see cref="IsFullscreenMode"/>.
+    ///
     /// Source registry: The plugin registers three data sources:
     /// - RototRobotVrModParser (VRMod Full Motion Controls, UEVR Profiles, Motion Gesture,
     ///   Head Tracked, Injector, Emulators)
@@ -252,6 +257,39 @@ namespace Playnite.VRMods
         }
 
         /// <summary>
+        /// True while Playnite runs in fullscreen mode, where this plugin stays completely inactive.
+        ///
+        /// Fullscreen is a separate app (Playnite.FullscreenApp), but it starts plugins the way the desktop
+        /// app does: it raises the same application and library events, and it fills its menus from the two
+        /// menu providers. So this plugin used to run a startup scan, schedule its timer, offer "Scan..."
+        /// and open a review dialog there - and none of the result was ever visible, because fullscreen
+        /// renders no tags. It spent the user's startup doing work whose only output they could not see.
+        ///
+        /// There is no manifest-level opt-out. <see cref="GenericPluginProperties"/> carries exactly one
+        /// field, HasSettings; Playnite splits themes into ThemeDesktop and ThemeFullscreen and filters
+        /// those by mode, but plugins have no such type, and the extension loader does no mode filtering.
+        /// The refusal therefore has to live here, at each entry point fullscreen reaches.
+        ///
+        /// Those are exactly four, counted against Playnite's own source rather than guessed: the
+        /// application-started and library-updated events (raised in the shared core, so both apps raise
+        /// them) and the two menu providers (both called by Playnite.FullscreenApp). Nothing else this
+        /// plugin overrides needs a guard, and not guarding them is deliberate rather than an oversight:
+        /// GetSettingsView and GetMetadataProvider are reached only from DesktopAppViewModel and
+        /// MetadataDownloader, so they cannot fire in fullscreen, and GetSidebarItems and GetTopPanelItems
+        /// are not overridden here. A guard on a call that can never arrive is code that lies about what
+        /// it protects.
+        ///
+        /// OnApplicationStopped and Dispose stay unguarded for the same kind of reason: they release
+        /// resources and run queued uninstall cleanup, work that is correct to do in either mode.
+        ///
+        /// The consequence, stated plainly: a session started in fullscreen tags nothing. No startup scan,
+        /// no timer, no scan of games added while there - those wait for the next desktop-app start, which
+        /// is also the first moment their tags could be seen.
+        /// </summary>
+        internal static bool IsFullscreenMode
+            => API.Instance.ApplicationInfo.Mode == ApplicationMode.Fullscreen;
+
+        /// <summary>
         /// Called when Playnite application starts (first install or app launch).
         ///
         /// Performs a full scan of all games against all enabled sources.
@@ -265,6 +303,15 @@ namespace Playnite.VRMods
         /// <param name="args">Application start event arguments (not used).</param>
         public override void OnApplicationStarted(OnApplicationStartedEventArgs args)
         {
+            if (IsFullscreenMode)
+            {
+                // Logged rather than shown: fullscreen has no plugin UI to display a message in, but
+                // extensions.log does, and a plugin that goes completely quiet needs to say why somewhere
+                // a user looking for it can find.
+                Logger.Info("VRMod Tags: Playnite is running in fullscreen mode, where this plugin does nothing. Start the desktop app to scan for VR mods.");
+                return;
+            }
+
             Logger.Info("VRMod Tags plugin started. Running full scan...");
 
             // Seed new-game detection: every game in the library right now is "known" and is
@@ -276,6 +323,12 @@ namespace Playnite.VRMods
             // older versions of this plugin wrote. Adoption removes nothing by itself - it is what lets
             // this run's reconcile see rows it would otherwise walk past.
             AdoptSourceLinkLedger();
+
+            // Also one-shot, and local-only (no network): drop the update packages Playnite has
+            // already installed, and any older ones a newer download replaced. Playnite deletes a
+            // package it installed only when that package sat in Playnite's own temp directory; the
+            // ones this plugin downloads live in its data directory, so nobody else would.
+            CleanupUpdatePackages();
 
             // Run full scan with review dialog for Pending matches.
             // Observe the task so a fault (e.g. inside the review dialog) is logged
@@ -311,6 +364,12 @@ namespace Playnite.VRMods
         /// <param name="args">Event arguments (carries no game data — the service diffs itself).</param>
         public override void OnLibraryUpdated(OnLibraryUpdatedEventArgs args)
         {
+            // Games can be added while in fullscreen, and skipping them here means the next desktop start
+            // finds them: this event diffs against a baseline the startup scan seeds, and that seed never
+            // happened in fullscreen either.
+            if (IsFullscreenMode)
+                return;
+
             Logger.Info("VRMod: library updated — checking for new games to scan...");
             _tagService.NotifyLibraryUpdated();
         }
@@ -505,22 +564,26 @@ namespace Playnite.VRMods
         /// not what follows: a user who clicks Scan in a menu expects the review anyway, and the
         /// tooltip says the rest.
         ///
-        /// "Settings..." opens the plugin's Add-ons page. <see cref="Plugin.OpenSettingsView"/> is a
-        /// no-op in fullscreen mode, so the item is not offered there.
+        /// "Settings..." opens the plugin's Add-ons page.
+        ///
+        /// Fullscreen gets no items at all - fullscreen does call this method, which is how "Scan..." used
+        /// to turn up there. The older per-item suppression (offer the scan, skip "Settings..." because
+        /// <see cref="Plugin.OpenSettingsView"/> is a fullscreen no-op) went with that: once the plugin
+        /// declines fullscreen entirely, suppressing one of two items is the smaller half of the problem.
         /// </summary>
         /// <param name="args">Playnite gives the main menu nothing to select.</param>
-        /// <returns>Both items. Neither depends on a selection.</returns>
+        /// <returns>Both items in the desktop app, none in fullscreen. Neither depends on a selection.</returns>
         public override IEnumerable<MainMenuItem> GetMainMenuItems(GetMainMenuItemsArgs args)
         {
+            if (IsFullscreenMode)
+                yield break;
+
             yield return new MainMenuItem
             {
                 MenuSection = MainMenuSection,
                 Description = "Scan...",
                 Action = _ => RunFromMenu(nameof(RunShowGamesScan), "Scan for VR mods", RunShowGamesScan)
             };
-
-            if (API.Instance.ApplicationInfo.Mode == ApplicationMode.Fullscreen)
-                yield break;
 
             yield return new MainMenuItem
             {
@@ -543,6 +606,11 @@ namespace Playnite.VRMods
         /// <returns>One to three items.</returns>
         public override IEnumerable<GameMenuItem> GetGameMenuItems(GetGameMenuItemsArgs args)
         {
+            // Fullscreen builds a game menu too and calls this to fill it, so it needs the guard rather
+            // than being desktop-only by accident.
+            if (IsFullscreenMode)
+                yield break;
+
             var games = (args?.Games ?? new List<Game>()).Where(g => g != null).ToList();
             if (games.Count == 0)
                 yield break;
@@ -1012,6 +1080,11 @@ namespace Playnite.VRMods
                 // A scan that never started lands here too - BuildAutoScanMessage returns null
                 // for no pending matches and no tag changes, so the bell stays silent.
                 ShowAutoScanNotification(matches);
+
+                // The same background path also looks after the plugin itself, when the user has not
+                // switched that off. It runs on its own task rather than inline: a slow or offline
+                // update server must not delay the scan's own notification by a request timeout.
+                CheckForPluginUpdateDuringScan();
             }
             else if (matches.Count == 0)
             {
@@ -1516,6 +1589,455 @@ namespace Playnite.VRMods
         private static string JsonEscapePath(string path) =>
             path.Replace("\\", "\\\\").Replace("\"", "\\\"");
 
+        // ============================================================================
+        // The plugin's own update check
+        //
+        // Playnite's "One or more add-on updates are available" notification lists one thing only:
+        // the official add-on database behind api.playnite.link, and new plugin submissions there are
+        // on hold. So this plugin cannot appear in that list, and a plugin has no hook into it. What
+        // it can do - and does - is check its own GitHub releases, say so in a bell item of its own,
+        // and then use Playnite's own install dialogs for the update itself. Nothing in this region
+        // installs, restarts, or writes to the library by itself; the hand-off is the same one a
+        // double-clicked .pext takes.
+        // ============================================================================
+
+        /// <summary>
+        /// Playnite de-duplicates notifications by id, so a fixed id means one bell item for this
+        /// plugin's update however many scans find the same pending release.
+        /// </summary>
+        internal const string UpdateNotificationId = "vrmod-plugin-update";
+
+        /// <summary>
+        /// Id of the startup notification that reports what happened to the update that was in flight
+        /// (separate from <see cref="UpdateNotificationId"/>, because "an update exists" and "this is
+        /// what your last update did" are two different things in the bell at the same time).
+        /// </summary>
+        internal const string UpdateOutcomeNotificationId = "vrmod-plugin-update-outcome";
+
+        /// <summary>Sub-folder of the plugin's data directory that downloaded packages are written to.</summary>
+        internal const string UpdatePackageFolderName = "updates";
+
+        /// <summary>0/1 flag: an automatic update check is in flight (never two at once).</summary>
+        private int _updateCheckInFlight;
+
+        /// <summary>
+        /// The update dialog while it is open. It doubles as the guard against opening a second one:
+        /// a bool flag would need resetting on every exit path, and a stale flag would then silence the
+        /// update entry for the rest of the session — whereas this reference is cleared with the dialog
+        /// and a non-null one is a dialog that can actually be raised.
+        /// </summary>
+        private VrModUpdateDialog? _openUpdateDialog;
+
+        /// <summary>
+        /// The update log view while it is open, so a second click raises the window the user already
+        /// has instead of opening another copy of the same text.
+        /// </summary>
+        private VrModUpdateLogView? _openUpdateLogView;
+
+        /// <summary>
+        /// Where downloaded update packages are kept: the plugin's own data directory, not Playnite's
+        /// temp folder. This plugin owns that directory's contents, so it can clean them up (see
+        /// <see cref="CleanupUpdatePackages"/>) and an uninstall can remove them.
+        /// </summary>
+        internal string UpdatePackageDirectory =>
+            Path.Combine(API.Instance.Paths.ExtensionsDataPath, Id.ToString(), UpdatePackageFolderName);
+
+        /// <summary>
+        /// Where the plugin's own update history lives: <c>ExtensionsData\&lt;id&gt;\update.log</c>,
+        /// beside <c>config.json</c> and the package folder, in the folder an uninstall already
+        /// removes. This is the file the log view shows, copies, deletes, and offers to an editor.
+        /// </summary>
+        internal string UpdateLogPath => VrModUpdateLog.PathFor(API.Instance.Paths.ExtensionsDataPath, Id);
+
+        /// <summary>
+        /// Records one update event in the plugin's own history. The caller logs the same sentence to
+        /// Playnite's log where it already does, so the two records never disagree about what happened.
+        ///
+        /// What is deliberately not recorded: the automatic check's ordinary outcome. That check runs
+        /// after every background scan, and "nothing to fetch, this is the newest version" every few
+        /// minutes would fill the bounded file with nothing but itself and push out the updates the user
+        /// actually did. Only results worth reading - a newer version found, a download, a hand-off, a
+        /// cancellation, what happened after a restart - reach this file.
+        /// </summary>
+        private void UpdateLog(VrModUpdateLog.UpdateLogLevel level, string message)
+        {
+            VrModUpdateLog.Append(UpdateLogPath, DateTime.Now, level, message);
+        }
+
+        /// <summary>
+        /// Removes the update packages that are no longer needed at startup: one whose version is now
+        /// installed (its queued install has landed), and any older one a newer download replaced.
+        /// Best-effort by design — a leftover costs disk space, and nothing here may make startup fail.
+        /// </summary>
+        [SuppressMessage("Design", "CA1031:Do not catch general exception types",
+            Justification = "Best-effort cleanup of the plugin's own leftover files at startup; the log line is the report.")]
+        internal void CleanupUpdatePackages()
+        {
+            try
+            {
+                var installed = VrModUpdateChecker.InstalledVersion;
+
+                // Read the folder BEFORE anything is deleted: the package that proves an update landed
+                // is one of the files the cleanup removes, and the outcome question ("did my update
+                // happen?") has to be answered from what was there, not from what is left.
+                var pendingVersions = PendingUpdatePackageVersions();
+
+                var deleted = VrModUpdateChecker.CleanupSupersededPackages(
+                    UpdatePackageDirectory, installed, keepPath: null);
+                foreach (var path in deleted)
+                {
+                    // A package whose own version is what is running now can only mean one thing: the
+                    // install Playnite was asked for landed, and this is the first run of the new
+                    // version. It is the outcome of an update, and the only place it can be recorded -
+                    // the process that started the install is gone, and Playnite restarted to apply it.
+                    if (VrModUpdateChecker.TryParsePackageVersion(Path.GetFileName(path), out var packageVersion)
+                        && packageVersion == installed)
+                    {
+                        Logger.Info($"VRMod: the update to {VrModUpdateChecker.FormatVersion(packageVersion)} has landed - this is the version now running, and the package it came from is removed.");
+                        UpdateLog(VrModUpdateLog.UpdateLogLevel.Info,
+                            $"the update to {VrModUpdateChecker.FormatVersion(packageVersion)} has landed - this is the version now running");
+                    }
+                    else
+                    {
+                        Logger.Info($"VRMod: removed an update package nobody needs any more ({Path.GetFileName(path)}).");
+                    }
+                }
+
+                ReportUpdateRun(installed, pendingVersions);
+            }
+            catch (Exception ex)
+            {
+                Logger.Warn($"VRMod: could not clean the update package folder: {ex.Message}");
+            }
+        }
+
+        /// <summary>
+        /// What the update packages left in the folder at startup say about the update that was in
+        /// flight. The plugin cannot watch an install: Playnite applies the queue while this process is
+        /// stopped, and the only evidence left is the files on disk.
+        /// </summary>
+        internal enum UpdateRunOutcome
+        {
+            /// <summary>Nothing landed and nothing waits: nothing to tell anyone.</summary>
+            NothingToReport,
+
+            /// <summary>A package for the version now running is present: the install Playnite was
+            /// asked for happened, and this is the first run of the new version.</summary>
+            Landed,
+
+            /// <summary>A package for a newer version than the one running is present: the install was
+            /// asked for and has not happened - Playnite's restart was declined, or its installer
+            /// refused the package, or the queue was interrupted.</summary>
+            StillWaiting
+        }
+
+        /// <summary>
+        /// Decides what to tell the user about the last update, from the installed version and the
+        /// versions of the packages that were sitting in the folder at startup. Pure over those two
+        /// values (the folder is read by <see cref="PendingUpdatePackageVersions"/>), so the decision
+        /// is testable without a Playnite instance.
+        ///
+        /// <see cref="UpdateRunOutcome.Landed"/> wins when both a landed package and a newer one are
+        /// present: the question a user asks at startup is "did my update happen", and "yes" is the
+        /// answer that would otherwise be lost under a second, older download. Packages older than the
+        /// running version and with no match are not an outcome - they are leftovers, and the cleanup
+        /// removes them.
+        /// </summary>
+        internal static UpdateRunOutcome ClassifyUpdateRun(Version installed, IReadOnlyList<Version>? packageVersions)
+        {
+            if (packageVersions == null || packageVersions.Count == 0)
+                return UpdateRunOutcome.NothingToReport;
+
+            if (packageVersions.Any(v => v == installed))
+                return UpdateRunOutcome.Landed;
+
+            return packageVersions.Any(v => v > installed)
+                ? UpdateRunOutcome.StillWaiting
+                : UpdateRunOutcome.NothingToReport;
+        }
+
+        /// <summary>
+        /// The versions of the update packages in the folder right now. File names the plugin did not
+        /// write are skipped (a foreign file in the folder is not evidence about an update). An
+        /// unreadable folder is "no packages", which reports nothing rather than crying failure at
+        /// startup.
+        /// </summary>
+        [SuppressMessage("Design", "CA1031:Do not catch general exception types",
+            Justification = "Startup evidence gathering: a folder that cannot be read means no outcome to report, and the two reasons it might fail (folder missing, or a transient IO error) want the same answer.")]
+        internal List<Version> PendingUpdatePackageVersions()
+        {
+            var versions = new List<Version>();
+            try
+            {
+                foreach (var path in Directory.EnumerateFiles(UpdatePackageDirectory))
+                {
+                    if (VrModUpdateChecker.TryParsePackageVersion(Path.GetFileName(path), out var version))
+                        versions.Add(version);
+                }
+            }
+            catch
+            {
+                // No evidence is the safe answer: it reports nothing, rather than telling the user his
+                // update failed because the plugin could not read a directory.
+            }
+
+            return versions;
+        }
+
+        /// <summary>
+        /// Tells the user - in the bell, with a click that opens the update log - what happened to the
+        /// update that was in flight when Playnite restarted. No notification at all when nothing landed
+        /// and nothing waits: on every other start this code runs and has nothing to say, and a bell item
+        /// that means nothing every time is one the user learns to ignore.
+        ///
+        /// This replaces an earlier decision of this plugin's to stay quiet after a restart ("the first
+        /// thing a user does after a restart is watch Playnite come up"), made when the only record of
+        /// an update was one line in a shared log nobody reads. With a log of our own and a window that
+        /// shows it, the interrupt has something to give back.
+        /// </summary>
+        private void ReportUpdateRun(Version installed, IReadOnlyList<Version> packageVersions)
+        {
+            switch (ClassifyUpdateRun(installed, packageVersions))
+            {
+                case UpdateRunOutcome.Landed:
+                    {
+                        var version = packageVersions.First(v => v == installed);
+                        var text = $"VRMod Tags {VrModUpdateChecker.FormatVersion(version)} is installed - that is the update Playnite applied. Click here to read the update log.";
+                        UpdateLog(VrModUpdateLog.UpdateLogLevel.Info,
+                            $"update finished: {VrModUpdateChecker.FormatVersion(version)} is the version now running");
+                        PostUpdateOutcome(text, NotificationType.Info);
+                        break;
+                    }
+
+                case UpdateRunOutcome.StillWaiting:
+                    {
+                        var version = packageVersions.Where(v => v > installed).Max();
+                        var text = $"VRMod Tags {VrModUpdateChecker.FormatVersion(version)} was downloaded and queued for install, but this Playnite is still running {VrModUpdateChecker.FormatVersion(installed)}. Click here to read the update log.";
+                        UpdateLog(VrModUpdateLog.UpdateLogLevel.Warn,
+                            $"the update to {VrModUpdateChecker.FormatVersion(version)} is still queued: this Playnite is running {VrModUpdateChecker.FormatVersion(installed)}");
+                        PostUpdateOutcome(text, NotificationType.Error);
+                        break;
+                    }
+            }
+        }
+
+        /// <summary>
+        /// Posts the outcome bell item. Its one action is the update log: whatever the sentence says,
+        /// the next thing the user wants is the detail behind it.
+        /// </summary>
+        [SuppressMessage("Design", "CA1031:Do not catch general exception types",
+            Justification = "Playnite's notification API is third-party surface; a notification that will not show must not fail startup. The log line is the report.")]
+        private void PostUpdateOutcome(string text, NotificationType type)
+        {
+            try
+            {
+                API.Instance.Notifications.Add(new NotificationMessage(
+                    UpdateOutcomeNotificationId, text, type, () => ShowUpdateLogView(null)));
+            }
+            catch (Exception ex)
+            {
+                Logger.Warn($"VRMod: failed to show the update outcome notification: {ex.Message}");
+            }
+        }
+
+        /// <summary>
+        /// Opens the update log window, from the outcome notification's click or from the settings
+        /// page's "Update log" button. Marshals to Playnite's UI dispatcher the way every other window
+        /// here does, and raises the window instead of opening a second copy of the same text.
+        /// </summary>
+        /// <param name="owner">The window to own it, or null for Playnite's current app window.</param>
+        internal void ShowUpdateLogView(System.Windows.Window? owner)
+        {
+            var dispatcher = API.Instance.MainView?.UIDispatcher;
+            if (dispatcher == null)
+            {
+                // No UI to host a window. The log is a file, so say where it is rather than doing nothing.
+                Logger.Warn("VRMod: no UI dispatcher for the update log view; the log path is in this line instead.");
+                return;
+            }
+
+            if (dispatcher.CheckAccess())
+                ShowUpdateLogViewCore(owner);
+            else
+                dispatcher.Invoke(() => ShowUpdateLogViewCore(owner));
+        }
+
+        private void ShowUpdateLogViewCore(System.Windows.Window? owner)
+        {
+            if (_openUpdateLogView != null)
+            {
+                _openUpdateLogView.Activate();
+                return;
+            }
+
+            var view = new VrModUpdateLogView(UpdateLogPath);
+            if (owner != null)
+            {
+                view.Owner = owner;
+            }
+            else
+            {
+                // WPF needs an already-shown Window as Owner; Playnite's CreateWindow returns an
+                // unshown one, so take the current app window - the same rule the update dialog follows.
+                var appOwner = API.Instance.Dialogs.GetCurrentAppWindow();
+                if (appOwner != null)
+                    view.Owner = appOwner;
+                else
+                    view.WindowStartupLocation = System.Windows.WindowStartupLocation.CenterScreen;
+            }
+
+            _openUpdateLogView = view;
+            try
+            {
+                view.ShowDialog();
+            }
+            finally
+            {
+                _openUpdateLogView = null;
+            }
+        }
+
+        /// <summary>
+        /// The automatic half of the update check, called after a background scan (startup or timer)
+        /// when <see cref="VrModTagSettings.CheckForUpdatesDuringScan"/> is on. One request, one
+        /// possible bell item, and a fault observer so an unreachable update server is a log line
+        /// rather than an unobserved task fault.
+        /// </summary>
+        private void CheckForPluginUpdateDuringScan()
+        {
+            if (!_settingsViewModel.Settings.CheckForUpdatesDuringScan)
+                return;
+
+            if (System.Threading.Interlocked.Exchange(ref _updateCheckInFlight, 1) == 1)
+                return;
+
+            var task = Task.Run(() => VrModUpdateChecker.FetchReleasesAsync(System.Threading.CancellationToken.None));
+            _ = task.ContinueWith(t =>
+            {
+                try
+                {
+                    var releases = t.GetAwaiter().GetResult();
+                    var update = VrModUpdateChecker.SelectUpdate(releases, VrModUpdateChecker.InstalledVersion);
+
+                    // A check that found nothing to report still reported something, and "why did no
+                    // update appear" is a question worth answering from the log. Debug rather than Info:
+                    // this runs after every background scan, and both levels land in the same file.
+                    var installed = VrModUpdateChecker.FormatVersion(VrModUpdateChecker.InstalledVersion);
+                    Logger.Debug(update == null
+                        ? $"VRMod: update check: nothing to fetch - {installed} is the newest of {releases.Count} published release(s)."
+                        : $"VRMod: update check: {VrModUpdateChecker.FormatVersion(update.Version)} is out, installed {installed}, {VrModUpdateChecker.ReleasesSince(releases, VrModUpdateChecker.InstalledVersion).Count} release(s) behind.");
+
+                    if (update != null)
+                        ShowUpdateAvailableNotification(update);
+                }
+                catch (Exception ex) when (VrModUpdateChecker.IsUpdateRequestFailure(ex))
+                {
+                    // Nothing to tell a user who asked for nothing: a scan is not an update request,
+                    // and an offline machine or a rate-limited GitHub is not his problem. The log has
+                    // the reason for when he wonders why no update appeared.
+                    Logger.Info($"VRMod: automatic update check found nothing ({ex.Message}).");
+                }
+                finally
+                {
+                    System.Threading.Interlocked.Exchange(ref _updateCheckInFlight, 0);
+                }
+            }, TaskScheduler.Default);
+        }
+
+        /// <summary>
+        /// Posts the "an update exists" bell item. Its only action is to open the same dialog the
+        /// settings page's "Check now" button opens — the notification never starts a download, so the
+        /// user sees what is new before anything is fetched.
+        /// </summary>
+        [SuppressMessage("Design", "CA1031:Do not catch general exception types",
+            Justification = "Playnite's notification API is third-party surface; a notification that will not show must not fail the scan that produced it.")]
+        private void ShowUpdateAvailableNotification(VrModReleaseInfo update)
+        {
+            var message = VrModUpdateChecker.BuildUpdateNotificationMessage(VrModUpdateChecker.InstalledVersion, update);
+            if (message == null)
+                return;
+
+            try
+            {
+                API.Instance.Notifications.Add(new NotificationMessage(
+                    UpdateNotificationId, message, NotificationType.Info, () => ShowUpdateDialog(null)));
+                Logger.Info($"VRMod: VRMod Tags {update.TagName} is available (installed {VrModUpdateChecker.FormatVersion(VrModUpdateChecker.InstalledVersion)}); notified.");
+                UpdateLog(VrModUpdateLog.UpdateLogLevel.Info,
+                    $"{VrModUpdateChecker.FormatVersion(update.Version)} is available (installed {VrModUpdateChecker.FormatVersion(VrModUpdateChecker.InstalledVersion)})");
+            }
+            catch (Exception ex)
+            {
+                Logger.Warn($"VRMod: failed to show the update notification: {ex.Message}");
+            }
+        }
+
+        /// <summary>
+        /// Opens the update dialog. Called from the settings page's "Check now" button (which passes the
+        /// window hosting the settings page as owner, so the dialog sits on the Add-ons window the user
+        /// is looking at) and from the update notification's click (which passes null, and gets
+        /// Playnite's current app window).
+        ///
+        /// Marshals to Playnite's UI dispatcher the way every other window here does, and if a dialog is
+        /// already open it raises that one rather than opening a second copy of the same question.
+        /// </summary>
+        /// <param name="owner">The window to own the dialog, or null for Playnite's current app window.</param>
+        internal void ShowUpdateDialog(System.Windows.Window? owner)
+        {
+            var dispatcher = API.Instance.MainView?.UIDispatcher;
+            if (dispatcher == null)
+            {
+                // No window to own a dialog (or no UI at all). The user still has to be able to get
+                // to the update, so send him to the releases page instead of failing quietly.
+                Logger.Warn("VRMod: no UI dispatcher for the update dialog; offering the releases page instead.");
+                WebUrl.TryOpenInDefaultBrowser(VrModUpdateChecker.ReleasesPageUrl);
+                return;
+            }
+
+            if (dispatcher.CheckAccess())
+                ShowUpdateDialogCore(owner);
+            else
+                dispatcher.Invoke(() => ShowUpdateDialogCore(owner));
+        }
+
+        private void ShowUpdateDialogCore(System.Windows.Window? owner)
+        {
+            if (_openUpdateDialog != null)
+            {
+                _openUpdateDialog.Activate();
+                return;
+            }
+
+            var dialog = new VrModUpdateDialog(UpdatePackageDirectory, UpdateLogPath);
+            if (owner != null)
+            {
+                dialog.Owner = owner;
+            }
+            else
+            {
+                // WPF needs an already-shown Window as Owner; Playnite's CreateWindow returns an
+                // unshown one (setting it throws), so take the current app window — the same rule the
+                // review dialog follows.
+                var appOwner = API.Instance.Dialogs.GetCurrentAppWindow();
+                if (appOwner != null)
+                    dialog.Owner = appOwner;
+                else
+                    dialog.WindowStartupLocation = System.Windows.WindowStartupLocation.CenterScreen;
+            }
+
+            _openUpdateDialog = dialog;
+            try
+            {
+                // The constructor starts no request; this is the request. ShowDialog then pumps while
+                // the check (and any download the user starts) reports back on this dispatcher.
+                dialog.StartCheck();
+                dialog.ShowDialog();
+            }
+            finally
+            {
+                _openUpdateDialog = null;
+            }
+        }
+
         /// <summary>
         /// Deletes the plugin's own settings file and folder (ExtensionsData/&lt;plugin id&gt;/),
         /// so an uninstall leaves no settings behind. Failures are logged, not fatal: the
@@ -1529,6 +2051,14 @@ namespace Playnite.VRMods
             try
             {
                 var dataDir = Path.Combine(API.Instance.Paths.ExtensionsDataPath, Id.ToString());
+
+                // The downloaded update packages live in a sub-folder of the data directory, and
+                // Directory.Delete below is non-recursive: remove the sub-folder first, or an
+                // uninstall leaves the folder (and its packages) behind and logs a failure here.
+                var packageDir = Path.Combine(dataDir, UpdatePackageFolderName);
+                if (Directory.Exists(packageDir))
+                    Directory.Delete(packageDir, true);
+
                 var configFile = Path.Combine(dataDir, "config.json");
                 if (File.Exists(configFile))
                     File.Delete(configFile);
