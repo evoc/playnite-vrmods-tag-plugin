@@ -1226,11 +1226,11 @@ namespace Playnite.VRMods
 
             if (pendingCount > 0)
             {
-                string message = $"VRMod scan: {pendingCount} pending matches. Click to review.";
+                string message = $"VRMod scan: {PendingMatchPhrase(pendingCount)}. Click to review.";
                 if (noDataCount > 0)
-                    message += $" {noDataCount} sources returned no data.";
+                    message += " " + NoDataPhrase(noDataCount);
                 if (changedCount > 0)
-                    message += $" {changedCount} accepted matches have tag changes.";
+                    message += " " + AcceptedChangesPhrase(changedCount);
                 return message;
             }
 
@@ -1238,10 +1238,28 @@ namespace Playnite.VRMods
             // (and note sources that returned no data).
             string completeMessage = "VRMod scan complete:";
             if (noDataCount > 0)
-                completeMessage += $" {noDataCount} sources returned no data.";
-            completeMessage += $" {changedCount} accepted matches have tag changes.";
+                completeMessage += " " + NoDataPhrase(noDataCount);
+            completeMessage += " " + AcceptedChangesPhrase(changedCount);
             return completeMessage;
         }
+
+        /// <summary>
+        /// The count and its noun together: "1 pending match", "2 pending matches". A scan that finds one
+        /// of something is the common case, and the message used to say "1 pending matches" at it.
+        /// </summary>
+        internal static string PendingMatchPhrase(int pendingCount)
+            => $"{pendingCount} {(pendingCount == 1 ? "pending match" : "pending matches")}";
+
+        /// <summary>"1 source returned no data." / "2 sources returned no data."</summary>
+        internal static string NoDataPhrase(int noDataCount)
+            => $"{noDataCount} {(noDataCount == 1 ? "source" : "sources")} returned no data.";
+
+        /// <summary>
+        /// "1 accepted match has tag changes." / "2 accepted matches have tag changes." The verb belongs
+        /// to the noun, so they are chosen together here rather than at the two call sites.
+        /// </summary>
+        internal static string AcceptedChangesPhrase(int changedCount)
+            => $"{changedCount} accepted {(changedCount == 1 ? "match has" : "matches have")} tag changes.";
 
         /// <summary>
         /// Shows the review dialog for Pending matches.
