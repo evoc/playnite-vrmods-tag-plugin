@@ -1,3 +1,5 @@
+using System.Collections.Generic;
+using System.Linq;
 using NUnit.Framework;
 using Playnite.VRMods;
 
@@ -6,10 +8,11 @@ namespace PlayniteVRMods.Tests.Parsers
     [TestFixture]
     public class MrNlceHubParserTests
     {
-        // A realistic slice of the hub's root README. The "Supported games" <details>
-        // block lists six titles in the exact form the repo uses (a "VR" suffix and a
-        // "(motion controls)" / "[EARLY WIP]" annotation on many). A seventh bullet after
-        // the closing </details> proves the parse is scoped to the block, not the file.
+        // The hub's root README as it read until 2026-12, when its collapsible summary counted
+        // "listed titles". Kept because the parser anchors on either wording: this is the sample
+        // that proves the old layout still parses. Six titles in the form the repo used (a "VR"
+        // suffix and a "(motion controls)" / "[EARLY WIP]" annotation on many), plus a seventh
+        // bullet after the closing </details> that proves the parse is scoped to the block.
         private const string SampleReadme =
             "# PCVR Mods Installer Hub\n" +
             "\n" +
@@ -33,6 +36,29 @@ namespace PlayniteVRMods.Tests.Parsers
             "## Other\n" +
             "* Trailing Bullet Should Be Ignored\n" +
             "Trailing text.\n";
+
+        // The layout upstream moved to in 2026-12: a summary that counts "supported games"
+        // instead of "listed titles". The two parenthesised bullets that look alike are the
+        // point of this sample - one is a title that merely starts with a parenthesis, the
+        // other is a modlist. ASCII here on purpose: the real README's emoji headings are
+        // pinned by the snapshot test in SnapshotParserTests.
+        private const string CurrentLayoutReadme =
+            "# PCVR Mods Installer Hub\n" +
+            "\n" +
+            "# Overview\n" +
+            "Intro prose that is not a game list.\n" +
+            "\n" +
+            "## Supported games\n" +
+            "\n" +
+            "<details>\n" +
+            "<summary>Show supported games (4)</summary>\n" +
+            "\n" +
+            "* 7 Days to Die VR (motion controls)\n" +
+            "* (Super) Mario Kart 64 VR\n" +
+            "* Among the Sleep [WIP]\n" +
+            "* (Dolphin VR + Redux)\n" +
+            "\n" +
+            "</details>\n";
 
         [Test]
         public void SourceId_ReturnsMrNlceHub()
@@ -109,7 +135,7 @@ namespace PlayniteVRMods.Tests.Parsers
         }
 
         [Test]
-        public void ParseSupportedGames_DropsParenthesizedSubEntries()
+        public void ParseSupportedGames_DropsWhollyParenthesizedBullets()
         {
             var parser = new MrNlceHubParser();
             var readme =
@@ -121,9 +147,84 @@ namespace PlayniteVRMods.Tests.Parsers
 
             var result = parser.ParseSupportedGames(readme);
 
-            // The parenthesised sub-entry is not a real title and is dropped.
+            // A bullet that is one parenthesised group and nothing else is one of the tools and
+            // modlists the hub ships, not a title.
             Assert.That(result, Has.Count.EqualTo(1));
             Assert.That(result[0].GameName, Is.EqualTo("Dolphin"));
+        }
+
+        [Test]
+        public void ParseSupportedGames_CurrentLayout_AnchorsOnTheSupportedGamesSummary()
+        {
+            var parser = new MrNlceHubParser();
+            var result = parser.ParseSupportedGames(CurrentLayoutReadme);
+
+            // Four bullets, one of them a modlist. This is the layout that made the source read
+            // "No data": the summary no longer says "listed titles", and the old anchor gave up.
+            Assert.That(result, Has.Count.EqualTo(3));
+            Assert.That(result.Select(e => e.GameName), Is.EquivalentTo(new[]
+                { "7 Days to Die", "(Super) Mario Kart 64", "Among the Sleep" }));
+        }
+
+        [Test]
+        public void ParseSupportedGames_KeepsATitleThatMerelyStartsWithAParenthesis()
+        {
+            var parser = new MrNlceHubParser();
+            var result = parser.ParseSupportedGames(CurrentLayoutReadme);
+            var names = result.Select(e => e.GameName).ToList();
+
+            // "(Super) Mario Kart 64 VR" is a title; "(Dolphin VR + Redux)" is a modlist. The
+            // difference is text after the closing parenthesis, and the old rule - starts with
+            // "(" - silently dropped both of them.
+            Assert.That(names, Does.Contain("(Super) Mario Kart 64"));
+            Assert.That(names.Any(n => n.StartsWith("(") && n.EndsWith(")")), Is.False);
+        }
+
+        [Test]
+        public void ParseSupportedGames_FallsBackToTheHeadingWhenNoSummaryExists()
+        {
+            var parser = new MrNlceHubParser();
+            var readme =
+                "# Hub\n\n" +
+                "## Supported games\n\n" +
+                "Prose between the heading and its list, which must not become a game name.\n\n" +
+                "* Hades II\n* Alan Wake (motion controls)\n\n" +
+                "## Setup\n* This bullet belongs to a different section\n";
+
+            var result = parser.ParseSupportedGames(readme);
+
+            // No <details> and no <summary> anywhere: the heading anchors, the list ends at the
+            // next heading, and a non-bullet line is never a title.
+            Assert.That(result.Select(e => e.GameName),
+                Is.EquivalentTo(new[] { "Hades II", "Alan Wake" }));
+        }
+
+        [Test]
+        public void ParseSupportedGames_LogsWhenTheDeclaredCountDisagreesWithTheBullets()
+        {
+            var parser = new MrNlceHubParser();
+            parser.RunLog = new List<string>();
+
+            // The summary promises four titles; the block holds two bullets.
+            var readme =
+                "<details>\n<summary>Show supported games (4)</summary>\n\n" +
+                "* Hades II\n* Alan Wake\n\n</details>\n";
+            parser.ParseSupportedGames(readme);
+
+            // The README counts its own list, so a disagreement is upstream drift, and it has to
+            // surface in the run log rather than as a silently shorter source.
+            Assert.That(parser.RunLog, Does.Contain(
+                "Supported-games list: the README declares 4 titles, 2 bullets were read"));
+        }
+
+        [Test]
+        public void ParseSupportedGames_NoAnchorAtAll_ReturnsEmpty()
+        {
+            var parser = new MrNlceHubParser();
+            // Bullets exist, but neither the summary nor a "Supported games" heading does, so
+            // nothing is parsed instead of guessing which of the README's lists was meant.
+            var readme = "# Hub\n\n## Games\n\n* Some Game\n* Another\n";
+            Assert.That(parser.ParseSupportedGames(readme), Is.Empty);
         }
 
         [Test]
@@ -151,15 +252,6 @@ namespace PlayniteVRMods.Tests.Parsers
             Assert.That(parser.ParseSupportedGames(""), Is.Empty);
             Assert.That(parser.ParseSupportedGames(null), Is.Empty);
             Assert.That(parser.ParseSupportedGames("   "), Is.Empty);
-        }
-
-        [Test]
-        public void ParseSupportedGames_NoListedTitlesMarker_ReturnsEmpty()
-        {
-            var parser = new MrNlceHubParser();
-            // Bullets exist but the "listed titles" marker is absent, so nothing is parsed.
-            var readme = "# Hub\n\n## Supported games\n\n* Some Game\n* Another\n";
-            Assert.That(parser.ParseSupportedGames(readme), Is.Empty);
         }
     }
 }
