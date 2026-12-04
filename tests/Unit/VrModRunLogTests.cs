@@ -108,7 +108,7 @@ namespace PlayniteVRMods.Tests.Unit
 
             Assert.That(entries, Is.Empty);
             Assert.That(parser.RunLog, Does.Contain(
-                "No 'listed titles' block in the README - the repo layout may have changed"));
+                "No supported-games list in the README - the repo layout may have changed"));
         }
 
         [Test]
@@ -117,13 +117,16 @@ namespace PlayniteVRMods.Tests.Unit
             var parser = new MrNlceHubParser();
             parser.RunLog = new List<string>();
 
-            var readme = "# supported\nlisted titles\n* Hades II\n* (Dolphin VR + Redux)\n* Hades II\n";
+            var readme = "## Supported games\n\n<details>\n" +
+                "<summary>Show supported games (3)</summary>\n\n" +
+                "* Hades II\n* (Dolphin VR + Redux)\n* Hades II\n</details>\n";
             var entries = parser.ParseSupportedGames(readme);
 
-            // "Hades II" is deduped to one entry; the parenthesised sub-entry is skipped and named.
+            // "Hades II" is deduped to one entry; the wholly parenthesised bullet is a modlist,
+            // so it is skipped and named.
             Assert.That(entries, Has.Count.EqualTo(1));
             Assert.That(entries[0].GameName, Is.EqualTo("Hades II"));
-            Assert.That(parser.RunLog.Any(l => l.StartsWith("Bullet skipped (parenthesised sub-entry)")), Is.True);
+            Assert.That(parser.RunLog.Any(l => l.StartsWith("Bullet skipped (tool or modlist, not a title)")), Is.True);
             Assert.That(parser.RunLog, Does.Contain("Parsed 1 supported titles (1 bullets skipped)"));
         }
 
