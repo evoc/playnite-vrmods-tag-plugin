@@ -189,4 +189,68 @@ namespace PlayniteVRMods.Tests.Unit
                 Is.EqualTo(Brushes.Gray));
         }
     }
+
+    /// <summary>
+    /// The source name in the settings grid is a link, and a link colours itself from its own style
+    /// instead of inheriting the row's - so selecting the row painted a blue name on a blue highlight and
+    /// the name disappeared. It follows the row's selection state now. (Seen live on 2026-12-04: the one
+    /// row being pointed at was the one row that could not be read.)
+    /// </summary>
+    [TestFixture]
+    public class SelectedRowForegroundConverterTests
+    {
+        private readonly SelectedRowForegroundConverter _converter = new SelectedRowForegroundConverter();
+
+        [Test]
+        public void AnUnselectedRowKeepsTheAccent()
+            => Assert.That(_converter.Convert(false, null, null, null), Is.EqualTo(Brushes.Cyan),
+                "the link looks exactly as it did before for every row he is not selecting");
+
+        [Test]
+        public void ASelectedRowUsesTheTextColour()
+            => Assert.That(_converter.Convert(true, null, null, null), Is.EqualTo(Brushes.White),
+                "on the highlight the name takes the colour the row's other readable cells use");
+
+        [TestCase(null)]
+        [TestCase("true")]
+        [TestCase(1)]
+        public void AnythingThatIsNotASelectionState_KeepsTheAccent(object? value)
+            => Assert.That(_converter.Convert(value, null, null, null), Is.EqualTo(Brushes.Cyan));
+
+        [Test]
+        public void AThemedBrush_WinsOverTheFallback()
+        {
+            // Playnite-ish values, neither of them a named WPF brush, so passing by coincidence is
+            // impossible: this pins that the theme's accent and the theme's text colour are the two
+            // answers, and which is which.
+            var accent = new SolidColorBrush(Color.FromRgb(0x00, 0xb4, 0xe6));
+            var onHighlight = new SolidColorBrush(Color.FromRgb(0xf5, 0xf5, 0xf5));
+            Func<string, object?> lookup = key => key switch
+            {
+                SelectedRowForegroundConverter.LinkKey => accent,
+                SelectedRowForegroundConverter.SelectedKey => onHighlight,
+                _ => null,
+            };
+
+            Assert.That(SelectedRowForegroundConverter.BrushFor(false, lookup), Is.EqualTo(accent));
+            Assert.That(SelectedRowForegroundConverter.BrushFor(true, lookup), Is.EqualTo(onHighlight));
+        }
+
+        [Test]
+        public void AThemeDefiningOnlyTheAccent_StillKeepsTheSelectedNameReadable()
+        {
+            var accent = new SolidColorBrush(Color.FromRgb(0x00, 0xb4, 0xe6));
+            Func<string, object?> lookup = key => key == SelectedRowForegroundConverter.LinkKey
+                ? accent
+                : (object?)null;
+
+            Assert.That(SelectedRowForegroundConverter.BrushFor(false, lookup), Is.EqualTo(accent));
+            Assert.That(SelectedRowForegroundConverter.BrushFor(true, lookup), Is.EqualTo(Brushes.White),
+                "a silent theme may not leave a name matching its own highlight");
+        }
+
+        [Test]
+        public void ConvertBack_Throws()
+            => Assert.That(() => _converter.ConvertBack(null, null, null, null), Throws.TypeOf<NotImplementedException>());
+    }
 }

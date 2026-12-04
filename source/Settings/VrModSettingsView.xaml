@@ -23,6 +23,7 @@
             -->
             <local:BoolToVisConverter x:Key="BoolToVis" />
             <local:ErrorToBrushConverter x:Key="ErrorToBrush" />
+            <local:SelectedRowForegroundConverter x:Key="SelectedRowFg" />
 
             <!-- Body text: theme font + primary text color. -->
             <Style x:Key="VrText" TargetType="TextBlock">
@@ -211,7 +212,13 @@
                                 <DataGridTemplateColumn.CellTemplate>
                                     <DataTemplate>
                                         <TextBlock VerticalAlignment="Center" ToolTip="{Binding WebsiteUrl}">
-                                            <Hyperlink Click="OnSourceWebsiteClick">
+                                            <!-- A Hyperlink takes its colour from its own style and never inherits the
+                                                 row's, so on the selection highlight - a blue near the theme's accent -
+                                                 the source's own name vanished into its own background. It follows the
+                                                 row's selection state instead: accent normally, the theme's text colour
+                                                 on the highlight, like every other cell in that row. -->
+                                            <Hyperlink Click="OnSourceWebsiteClick"
+                                                       Foreground="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=DataGridRow}, Converter={StaticResource SelectedRowFg}}">
                                                 <!-- Mode=OneWay: Run.Text binds TwoWay by default, but DisplayName is display-only -->
                                                 <Run Text="{Binding DisplayName, Mode=OneWay}" />
                                             </Hyperlink>
