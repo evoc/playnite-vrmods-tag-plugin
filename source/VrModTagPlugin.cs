@@ -1712,8 +1712,12 @@ namespace Playnite.VRMods
                         && packageVersion == installed)
                     {
                         Logger.Info($"VRMod: the update to {VrModUpdateChecker.FormatVersion(packageVersion)} has landed - this is the version now running, and the package it came from is removed.");
+                        // What this loop did is remove a file, so that is what it records. "This is the version
+                        // now running" is the outcome, and ReportUpdateRun below records it once, together with
+                        // the notification that goes with it - written here as well, the same fact appeared twice
+                        // in the same second and read as two events that never happened.
                         UpdateLog(VrModUpdateLog.UpdateLogLevel.Info,
-                            $"the update to {VrModUpdateChecker.FormatVersion(packageVersion)} has landed - this is the version now running");
+                            $"removed the package the {VrModUpdateChecker.FormatVersion(packageVersion)} install came from ({Path.GetFileName(path)})");
                     }
                     else
                     {
