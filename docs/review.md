@@ -200,6 +200,10 @@ answer is remembered until you lift it or the source stops publishing it.
   **Unblock** lifts. Under it, a pairing that survived the block reads what it decided — *Saved*,
   *Pending* — with the day it was decided. Two facts, two lines: one status cell can only say one thing,
   and while the block shared a line with the pairing it was neither visible nor reachable to undo.
+- **Every route to the grid shows them** — the full review, and **Check this game for VR mods…** from a
+  game's own menu alike. That per-game dialog is narrowed to the games you selected, and a blocked listing
+  shows its line there whenever one of its pairings survived the narrowing; a block for a listing none of
+  those games touches stays in the full review, where it belongs.
 - **Blocked lines follow the sort you pick.** Sort by **Source entry**, by game or by date and they sit
   wherever their own text puts them, mixed in with everything else. Only the default order — and clicking
   **Status** — groups rows by state, and there **Blocked** comes last, under the rows still waiting for

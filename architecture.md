@@ -165,7 +165,7 @@ with no first-match-wins category collapse (see the RototRobot fix below).
 | Scan | Method | Trigger | Result surface |
 | --- | --- | --- | --- |
 | **Full scan** | `VrModTagService.RunFullScanAsync` | Scan timer; Playnite startup (`OnApplicationStarted` runs a full library scan at every desktop-mode start, `VrModTagPlugin.cs:304`; the plugin declines fullscreen entirely); the **Full Scan** and **Review VR Mods** buttons, which live on the plugin's own settings page — Playnite shows that page under **Add-ons → Extensions settings** for this plugin; the plugin defines no Playnite `CommandDefinition`s | Timer → a Playnite **notification**. **Full Scan** → tags applied (no dialog). **Review VR Mods** → the **review dialog** built from the source cache (no scan); only a cold cache falls back to a full scan with `reviewAll: true`. |
-| **New-game scan** | `VrModTagService.ScanGamesAsync` (batch; `ScanGameAsync` is the one-game case) | Two paths: `OnLibraryUpdated` → `NotifyLibraryUpdated` (diff against the known-game baseline), **and** the service's own `Database.Games.ItemCollectionChanged` / `ItemUpdated` subscriptions (`VrModTagService.cs:2986-2987`) — the latter is what catches a manually added game, which never raises `OnLibraryUpdated`. Batches are debounced 5 s (`DefaultNewGameDebounceMs`); more than `MaxPerGameScanBatch = 20` games in one batch runs **one full library scan** instead of a per-game scan. | Pending matches are **auto-applied** (tags written now, no dialog) — a game appearing in the library is not a moment to interrupt the user. The decision stays **Pending** (defined below). |
+| **New-game scan** | `VrModTagService.ScanGamesAsync` (batch; `ScanGameAsync` is the one-game case) | Two paths: `OnLibraryUpdated` → `NotifyLibraryUpdated` (diff against the known-game baseline), **and** the service's own `Database.Games.ItemCollectionChanged` / `ItemUpdated` subscriptions (`VrModTagService.cs:3024-3025`) — the latter is what catches a manually added game, which never raises `OnLibraryUpdated`. Batches are debounced 5 s (`DefaultNewGameDebounceMs`); more than `MaxPerGameScanBatch = 20` games in one batch runs **one full library scan** instead of a per-game scan. | Pending matches are **auto-applied** (tags written now, no dialog) — a game appearing in the library is not a moment to interrupt the user. The decision stays **Pending** (defined below). |
 
 > **"Auto-applied", precisely (single-game scan):** the match's **tags** are
 > written to
@@ -407,8 +407,8 @@ the sequel false positives — `hl` must not match "Half-Life 2"):
    (`Tomb Raider: Game of the Year Edition` also sits under `tomb raider`,
    `:654-656`), and every game-driven path carries that key beside
    the name as written — `NameScoreFor` (`:1103-1117`), `ScanGameCore`
-   (`:2651`), `GetVrModEntriesForGame` (`:3318`) and `ComputeTagsForGame`
-   (`:3357`) pass it to `EntryMatchesGame`. Only a tail of known re-release
+   (`:2689`), `GetVrModEntriesForGame` (`:3356`) and `ComputeTagsForGame`
+   (`:3395`) pass it to `EntryMatchesGame`. Only a tail of known re-release
    wording qualifies (`VrModNameMatcher.EditionTailWords` `:841` and
    `StripEditionTail`
 (`VrModNameMatcher.cs:945`), through `VrModTagService.EditionTailVariant`
@@ -438,12 +438,12 @@ names; `MakeDecisionKey` builds the persistence key (see below).
 The **other direction** — which cached entries could match a given
 game, which is what the review dialog and the reconciliation passes
 ask — does not scan names at all. It queries the catalog index
-(`GetCachedEntriesForGame`, `VrModTagService.cs:4969`) under each
-key the game goes by (`GameKeysForLookup`, `:4962`: the name
+(`GetCachedEntriesForGame`, `VrModTagService.cs:5007`) under each
+key the game goes by (`GameKeysForLookup`, `:5000`: the name
 as written, plus the name without a re-release tail where it has
 one), whose prunes are derivations of the matcher's own: a length
 window derived from the threshold and a letter-overlap upper bound
-(`LetterOverlapUpperBound`, `:5016`), each with a one-character
+(`LetterOverlapUpperBound`, `:5054`), each with a one-character
 margin so float rounding never decides a match, then
 `CanReachSimilarity` (`1 − |Δlength|/maxLen` must reach the
 threshold, `VrModNameMatcher.cs:577-584`).
@@ -1428,7 +1428,7 @@ private void RunScheduledScan();                         // timer tick
   interactive install flow — but it is **not** the only add-game path:
   a game added through "Add game → Manually…" never raises it, and the
   service's own `Database.Games.ItemCollectionChanged` / `ItemUpdated`
-  subscriptions (`VrModTagService.cs:2986-2987`) are what catch those.
+  subscriptions (`VrModTagService.cs:3024-3025`) are what catch those.
 - The timer tick (`RunScheduledScan`) runs a background auto-scan
   (no progress window, notification only). The **Review VR Mods**
   button runs `RunReviewFromCache`: the review dialog opens straight

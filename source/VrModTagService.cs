@@ -2591,8 +2591,46 @@ namespace Playnite.VRMods
                 return reported;
             }
 
-            var scoped = rows.Where(r => r.PlayniteGame != null && ids.Contains(r.PlayniteGame.Id)).ToList();
+            var scoped = ScopeRowsToGames(rows, ids);
             _logger.Info($"VRMod Tag Service: Check-scan review: {scoped.Count} row(s) for {gameList.Count} game(s).");
+            return scoped;
+        }
+
+        /// <summary>
+        /// Narrows cached review rows to the games the user asked about (right-click a game, or a new game)
+        /// and carries each blocked listing's own line along with the pairings it belongs to.
+        ///
+        /// Narrowing by game cannot keep a block line on its own: a block names no game, which is the whole
+        /// assertion it makes. Filtering on the game alone therefore discarded every block line, and the
+        /// dialog opened from a game showed a blocked listing as a plain pairing - no <b>Blocked</b>, no
+        /// <b>Unblock</b>, so the state was neither visible nor liftable from the very place a user goes to
+        /// look at that one game. Keeping a line only where one of its pairings survived the narrowing holds
+        /// this dialog to the games chosen: a block for an unrelated listing stays in the full review.
+        ///
+        /// A pairing and its listing's line carry the same stored
+        /// <see cref="VrModReviewMatchEntry.BlockKey"/>, so the two are matched by identity and never by a
+        /// display name rebuilt from the grid.
+        /// </summary>
+        /// <param name="rows">Every cached review row.</param>
+        /// <param name="gameIds">The games this dialog was opened for.</param>
+        /// <returns>The rows for those games, each blocked listing's line beside its pairings.</returns>
+        internal static List<VrModReviewMatchEntry> ScopeRowsToGames(
+            List<VrModReviewMatchEntry> rows,
+            HashSet<Guid> gameIds)
+        {
+            var scoped = rows
+                .Where(r => r.PlayniteGame != null && gameIds.Contains(r.PlayniteGame.Id))
+                .ToList();
+
+            var blockedHere = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var row in scoped.Where(r => r.ListingIsBlocked && r.BlockKey != null))
+            {
+                blockedHere.Add(row.BlockKey!);
+            }
+
+            scoped.AddRange(rows.Where(r =>
+                r.IsBlockRow && r.BlockKey != null && blockedHere.Contains(r.BlockKey)));
+
             return scoped;
         }
 

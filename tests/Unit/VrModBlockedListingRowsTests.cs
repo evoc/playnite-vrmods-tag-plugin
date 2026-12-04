@@ -200,6 +200,56 @@ namespace PlayniteVRMods.Tests.Unit
         }
 
         /// <summary>
+        /// The dialog opened from ONE game (right-click a game → Check this game for VR mods…) narrows the
+        /// cached rows to that game. A block line names no game, so narrowing on the game alone deleted
+        /// every block line: measured live on 2026-12-04, the listing's key sat in the plugin's JSON and the
+        /// full review showed both lines, while this dialog showed only the pairing - no <b>Blocked</b>, no
+        /// <b>Unblock</b>, the state neither visible nor liftable from the place a user goes to look at that
+        /// one game.
+        ///
+        /// So a block line is kept exactly where one of its pairings survived the narrowing - and a blocked
+        /// listing that touches none of the chosen games stays out, because this dialog is about those
+        /// games and no other.
+        /// </summary>
+        [Test]
+        public void ScopedToItsGame_BlockedListingKeepsItsLine_AndAnUnrelatedBlockStaysOut()
+        {
+            var game = new Game("Boneworks") { Id = GameId, TagIds = new List<Guid>() };
+            _games.Items.Add(game);
+
+            var pairedEntry = new VrModEntry { GameName = "Boneworks", Category = "Full Motion Controls" };
+            var pairedSource = new TestParser(TestSourceId, pairedEntry);
+            var unrelatedEntry = new VrModEntry { GameName = "Zarkon Protocol", Category = "UEVR Profile" };
+            const string unrelatedSourceId = "test-blocks-2";
+            var unrelatedSource = new TestParser(unrelatedSourceId, unrelatedEntry);
+
+            var registry = new VrModSourceRegistry();
+            registry.Register(pairedSource);
+            registry.Register(unrelatedSource);
+
+            var settings = new VrModTagSettings();
+            settings.AcceptListingsFrom(pairedSource, game.Id);
+            settings.SetListingBlocked(pairedEntry.MakeBlockKey(TestSourceId), BlockedAt);
+            settings.SetListingBlocked(unrelatedEntry.MakeBlockKey(unrelatedSourceId), BlockedAt);
+
+            var rows = Scan(settings, registry).Rows;
+            Assert.That(rows.Where(r => r.IsBlockRow).ToList(), Has.Count.EqualTo(2),
+                "the full review shows both blocks - that half already worked");
+
+            var scoped = VrModTagService.ScopeRowsToGames(rows, new HashSet<Guid> { game.Id });
+
+            var forPaired = scoped.Where(r => r.SourceGameName == "Boneworks").ToList();
+            Assert.That(forPaired, Has.Count.EqualTo(2), "the pairing AND the listing's own line");
+            Assert.That(forPaired, Has.Exactly(1).Matches<VrModReviewMatchEntry>(r => r.IsBlockRow));
+            Assert.That(forPaired, Has.Exactly(1).Matches<VrModReviewMatchEntry>(r => !r.IsBlockRow));
+            Assert.That(forPaired.Single(r => r.IsBlockRow).DisplayStatusText, Is.EqualTo("Blocked"),
+                "and it says the state, which is the whole reason the line exists");
+
+            Assert.That(scoped.Where(r => r.SourceGameName == "Zarkon Protocol").ToList(), Has.Count.EqualTo(0),
+                "nothing in these games touches that listing, so it is not this dialog's to show");
+        }
+
+        /// <summary>
         /// Runs a scan the way the review dialog does - with a callback, showing every decided pairing -
         /// and hands back what the dialog would receive, plus the service that produced it (its source
         /// cache is what the review-without-rescan path reads).
