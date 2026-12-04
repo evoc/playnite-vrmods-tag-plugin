@@ -403,6 +403,31 @@ namespace PlayniteVRMods.Tests.Unit
         }
 
         /// <summary>
+        /// The caption counts the lines the grid shows. A Block adds the listing's own line to the row list
+        /// after the dialog is open, and the caption was computed once at construction: measured live on
+        /// 2026-12-04, five lines sat under a title that said four. The caption is therefore a function of
+        /// the live list, re-taken whenever the block states change.
+        /// </summary>
+        [Test]
+        public void ReviewWindowTitle_CountsTheLineABlockAddsAfterTheDialogOpened()
+        {
+            var pairing = Row("Boneworks", GameA, MatchDecision.Accepted, MatchDecision.Accepted);
+            var matches = new List<VrModReviewMatchEntry> { pairing };
+            Assert.That(
+                VrModReviewDialog.ReviewWindowTitle(matches),
+                Is.EqualTo("VRMod: Review Matches (1)"));
+
+            pairing.BlockState = VrModBlockRowState.Blocked;
+            pairing.ListingIsBlocked = true;
+            VrModReviewDialog.AddBlockRowsForPendingBlocks(matches, new[] { pairing });
+
+            Assert.That(
+                VrModReviewDialog.ReviewWindowTitle(matches),
+                Is.EqualTo("VRMod: Review Matches (2)"),
+                "the title says what the grid shows, including the line this Block just added");
+        }
+
+        /// <summary>
         /// Lifting is addressed to a listing, so every line of it lifts together: the saved line stays and
         /// reads Unblocked with a ? where its game will be, the pairing goes back to being only a pairing,
         /// and nothing about either depends on which line the user happened to select.

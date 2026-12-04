@@ -110,7 +110,7 @@ namespace Playnite.VRMods
             _matches = DedupeByGame(matches);
             InitializeComponent();
             DataContext = CreateMatchesView();
-            Title = $"VRMod: Review Matches ({_matches.Count})";
+            Title = ReviewWindowTitle(_matches);
             // Column headers are only in the visual tree once the grid is loaded, so the
             // header-click sort wiring is deferred to the grid's Loaded event.
             MatchesDataGrid.Loaded += OnMatchesGridLoaded;
@@ -1811,7 +1811,21 @@ namespace Playnite.VRMods
             _matchesView?.Refresh();
             UpdateEmptyHint();
             UpdateBulkButtons();
+            RefreshTitle();
         }
+
+        /// <summary>
+        /// The window's caption: how many lines the grid is showing. It is a function of the live row list
+        /// rather than a figure fixed at construction, because a Block adds the listing's own line to that
+        /// list later - and a caption still quoting the old total understates what is on screen.
+        /// </summary>
+        /// <param name="rows">The rows the grid holds.</param>
+        /// <returns>The caption for them.</returns>
+        internal static string ReviewWindowTitle(IReadOnlyCollection<VrModReviewMatchEntry> rows)
+            => $"VRMod: Review Matches ({rows.Count})";
+
+        /// <summary>Puts the caption back in step with the rows the grid is showing.</summary>
+        private void RefreshTitle() => Title = ReviewWindowTitle(_matches);
 
         /// <summary>
         /// The block list is the source of truth for a block, so this is where one becomes durable:
