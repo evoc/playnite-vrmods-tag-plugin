@@ -60,6 +60,23 @@ namespace Playnite.VRMods.Tests.Unit
         }
 
         [Test]
+        public void PathFor_ReadsAsOneWindowsPathEvenWhenTheHostMixedItsSeparators()
+        {
+            // A live install showed the log window's header as "...\e4a2f8d1-3b5c-.../update.log" - one
+            // slash among backslashes. The path is quoted straight back to the user (the window's header,
+            // and "could not delete it - it is <path>"), so it has to read as one Windows path whatever
+            // the host happened to report for its data folder.
+            var mixed = @"C:\Users\lw\Downloads\Playnite810/ExtensionsData";
+            var id = new Guid("e4a2f8d1-3b5c-4e9a-a7d6-8f1c0e2b4a6d");
+
+            var path = VrModUpdateLog.PathFor(mixed, id);
+
+            Assert.That(path, Does.Not.Contain("/"), "no forward slash survives into a path we show a user");
+            Assert.That(path, Is.EqualTo(Path.Combine(mixed.Replace('/', '\\'), id.ToString("D"), "update.log")));
+            Assert.That(Path.GetFileName(path), Is.EqualTo("update.log"));
+        }
+
+        [Test]
         public void PathFor_RefusesAFolderItWasNotGiven()
         {
             Assert.That(() => VrModUpdateLog.PathFor(null, Guid.Empty), Throws.TypeOf<ArgumentException>());

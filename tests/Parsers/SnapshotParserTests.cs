@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Reflection;
@@ -129,6 +130,48 @@ namespace PlayniteVRMods.Tests.Parsers
             // Many should have Steam App IDs
             var withSteamId = entries.Where(e => e.SteamAppId != null).ToList();
             Assert.That(withSteamId, Is.Not.Empty, "Should have at least some Steam App IDs");
+        }
+
+        [Test]
+        public void MrNlceHub_ParseReadmeSnapshot_ProducesValidEntries()
+        {
+            var snapshotPath = GetSnapshotPath("mrnlcehub-readme.md");
+            Assert.That(File.Exists(snapshotPath), Is.True, "Snapshot file not found");
+
+            var readme = File.ReadAllText(snapshotPath);
+            var parser = new MrNlceHubParser();
+            parser.RunLog = new List<string>();
+            var entries = parser.ParseSupportedGames(readme);
+
+            // Captured 2026-12-04 from the repo's main README (sha256 9fdcd49b4535c54f...). The
+            // collapsible block declares 375 titles: 375 bullets, 4 of them wholly parenthesised
+            // modlists, and one pair that cleans to the same name. Before this snapshot existed,
+            // upstream renaming the summary produced zero entries, the settings dialog read
+            // "No data", and no gate noticed - so the count is asserted, not just "not empty".
+            Assert.That(entries, Has.Count.EqualTo(370),
+                "375 bullets - 4 modlists - 1 duplicate; refresh the snapshot when upstream moves");
+            Assert.That(parser.RunLog,
+                Does.Contain("Parsed 370 supported titles (4 bullets skipped)"));
+
+            // The summary declares 375 and 375 bullets were read, so the drift line stays out of
+            // the log. It appears the day the list is silently truncated or extended.
+            Assert.That(parser.RunLog.Any(l => l.StartsWith("Supported-games list:")), Is.False);
+
+            foreach (var entry in entries)
+            {
+                Assert.That(entry.GameName, Is.Not.Empty);
+                Assert.That(entry.Category, Is.EqualTo("PCVR Mods Hub"));
+            }
+
+            var names = entries.Select(e => e.GameName).ToList();
+            Assert.That(names.Any(n => n.StartsWith("(") && n.EndsWith(")")), Is.False,
+                "a tool or modlist must not reach the entry list");
+            Assert.That(names.Any(n => n.EndsWith(" VR")), Is.False,
+                "the trailing VR suffix is stripped so names match the user's library");
+            Assert.That(names.Any(n => n.Contains("motion controls")), Is.False,
+                "annotations must be stripped, not carried into a game name");
+            Assert.That(names, Does.Contain("(Super) Mario Kart 64"));
+            Assert.That(names, Does.Contain("7 Days to Die"));
         }
     }
 }

@@ -48,6 +48,9 @@
     <None Include="Parsers\snapshots\curator-44946997-ajax.json">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
+    <None Include="Parsers\snapshots\mrnlcehub-readme.md">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
   </ItemGroup>
 
 </Project>

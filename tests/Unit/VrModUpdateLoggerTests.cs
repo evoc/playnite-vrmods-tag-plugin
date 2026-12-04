@@ -130,6 +130,34 @@ namespace Playnite.VRMods.Tests.Unit
         }
 
         [Test]
+        public void VrModUpdateLogger_DropsOurOwnNameFromTheUpdateLogButNotFromPlaynites()
+        {
+            // Playnite's log is shared by every extension, so our lines there say whose they are. This file
+            // is ours alone, where the prefix carried no information - and it was only on some of them:
+            // what the update window logged arrived prefixed, what the plugin logged itself did not, so one
+            // file read two ways (seen in a live log on 2026-12-04).
+            _logger.Info("VRMod: update check: installed 1.6.0, newest 1.7.0, 1 release(s) to fetch.");
+            _logger.Warn("VRMod: could not reach GitHub.");
+            _logger.Info("the update to 1.7.0 has landed");
+
+            var lines = File.ReadAllLines(_path);
+            Assert.That(lines.Length, Is.EqualTo(3));
+            Assert.That(lines[0], Does.EndWith("|INFO|update check: installed 1.6.0, newest 1.7.0, 1 release(s) to fetch."));
+            Assert.That(lines[1], Does.EndWith("|WARN|could not reach GitHub."));
+            Assert.That(lines[2], Does.EndWith("|INFO|the update to 1.7.0 has landed"),
+                "a line that never carried the name is left exactly as it is");
+            Assert.That(lines[0], Does.Not.Contain("VRMod: "));
+            Assert.That(lines[1], Does.Not.Contain("VRMod: "));
+
+            Assert.That(_inner.Calls, Is.EqualTo(new[]
+            {
+                "INFO VRMod: update check: installed 1.6.0, newest 1.7.0, 1 release(s) to fetch.",
+                "WARN VRMod: could not reach GitHub.",
+                "INFO the update to 1.7.0 has landed"
+            }), "Playnite receives every line exactly as it was logged - the strip is only for our file");
+        }
+
+        [Test]
         public void VrModUpdateLogger_KeepsDebugAndTraceOutOfTheUsersUpdateHistory()
         {
             // The whole reason the shared log is unreadable is per-game debug chatter from a scan;

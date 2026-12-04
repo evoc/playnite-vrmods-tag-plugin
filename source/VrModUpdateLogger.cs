@@ -106,12 +106,29 @@ namespace Playnite.VRMods
         /// Appends to the update log when one was asked for. The timestamp is taken here, at the
         /// moment the line was logged - not later, when something reads the file.
         /// </summary>
+        /// <summary>What every line this plugin writes into Playnite's shared log starts with.</summary>
+        private const string PluginPrefix = "VRMod: ";
+
         private void Copy(string message, VrModUpdateLog.UpdateLogLevel level)
         {
             if (string.IsNullOrEmpty(_path))
                 return;
 
-            VrModUpdateLog.Append(_path, DateTime.Now, level, message);
+            VrModUpdateLog.Append(_path, DateTime.Now, level, ForUpdateLog(message));
+        }
+
+        /// <summary>
+        /// The line as it belongs in the update log: without the plugin's name. Playnite's log is shared
+        /// by every extension, so our lines there say whose they are. The update log is ours alone, where
+        /// the same three words on every line carry no information at all - and they were only on some of
+        /// them (what the update window logged arrived prefixed, what the plugin logged itself did not),
+        /// so one file read two ways. Playnite still receives the prefixed line.
+        /// </summary>
+        private static string ForUpdateLog(string message)
+        {
+            return message.StartsWith(PluginPrefix, StringComparison.Ordinal)
+                ? message.Substring(PluginPrefix.Length)
+                : message;
         }
 
         /// <summary>An exception's own text, on the same entry as the message that explains it.</summary>
