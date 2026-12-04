@@ -1673,12 +1673,37 @@ namespace Playnite.VRMods
                     st.AcceptedGames.Add(gameId);
             }
 
+            // A blocked listing usually produces no row of its own (its fuzzy offers are silenced), so
+            // its row has to be built - and built from a real entry, or the grid would show a block with
+            // no mod name against it. The first entry seen for a blocked key is representative: every
+            // entry of one listing shares that listing's identity.
+            var blockedRepresentatives = new Dictionary<string, VrModEntry>(StringComparer.Ordinal);
+            // Snapshot, not the live map: a review dialog open on the UI thread can block or unblock a
+            // listing while this loop runs, and enumerating a map being swapped throws.
+            var blockedKeys = new HashSet<string>(_settings.GetBlockedKeySnapshot(), StringComparer.Ordinal);
+            // Which of those blocked listings this scan actually saw offered. Collected in the loop
+            // below, where the key is built for the match test anyway - a second walk over every entry
+            // of every source, just to answer the expiry question, would double the cost of a scan's
+            // cheapest step.
+            var blockedKeysStillOffered = new HashSet<string>(StringComparer.Ordinal);
             foreach (var kvp in allEntries)
             {
                 var sourceId = kvp.Key;
 
                 foreach (var entry in kvp.Value)
                 {
+                    // A blocked listing still runs through matching, and that is the whole design of
+                    // blocking: its accepted pairings have to keep resolving, because they are what
+                    // justifies the game's tags this scan (a game that stops matching entirely is stale,
+                    // and a stale game has its tags stripped and its decisions cleared).
+                    var blockKey = entry.MakeBlockKey(sourceId);
+                    var blockedListing = blockedKeys.Contains(blockKey);
+                    if (blockedListing)
+                    {
+                        blockedKeysStillOffered.Add(blockKey);
+                        if (!blockedRepresentatives.ContainsKey(blockKey))
+                            blockedRepresentatives[blockKey] = entry;
+                    }
                     var tagName = EntryCategoryTags(entry);
                     var games = FindGamesByIndex(entry);
                     if (games.Count == 0)
@@ -1686,8 +1711,15 @@ namespace Playnite.VRMods
                         var stats = statsBySource.GetOrAdd(entry.SourceId!, s => (0, 0, 0));
                         stats.TotalEntries++;
                         statsBySource[entry.SourceId!] = stats;
-                        _lastUnmatchedEntries ??= new List<(string SourceName, string EntryName)>();
-                        _lastUnmatchedEntries.Add((entry.SourceId ?? "unknown", entry.GameName));
+                        // A blocked listing is not "an entry that matched nothing" - it is an entry the
+                        // user told the plugin to stop offering, and it would otherwise turn the scan
+                        // summary's "did not match any game" list into a recurring report of decisions he
+                        // already made. Counted in the source's total; not named.
+                        if (!blockedListing)
+                        {
+                            _lastUnmatchedEntries ??= new List<(string SourceName, string EntryName)>();
+                            _lastUnmatchedEntries.Add((entry.SourceId ?? "unknown", entry.GameName));
+                        }
                         _logger.Debug($"VRMod Tag Service: No match found for '{SafeLogText(entry.GameName)}' (source: {entry.SourceId ?? "unknown"})");
 
                         // No match — but the name rules may still have something to report. Always
@@ -1702,6 +1734,12 @@ namespace Playnite.VRMods
                         for (var candidateIndex = 0; candidateIndex < candidateRows.Count; candidateIndex++)
                         {
                             var suggestion = candidateRows[candidateIndex];
+                            // Blocked: only a pairing the evidence puts at 1.00 survives. Everything
+                            // else FindSuggestedGames reports is exactly the fuzzy offer the block was
+                            // placed to stop - and it stops here, so the pairing reaches neither the
+                            // grid nor the bell nor the scan summary's suggestion list.
+                            if (blockedListing && !HasExactPairingEvidence(suggestion.DisplayScore, false))
+                                continue;
                             _lastSuggestions ??= new List<(string SourceName, string EntryName, string GameName, string Reason)>();
                             _lastSuggestions.Add((entry.SourceId ?? "unknown", entry.GameName,
                                 suggestion.Game.Name, suggestion.Reason));
@@ -1753,6 +1791,14 @@ namespace Playnite.VRMods
                                 break;
                             case MatchDecision.Pending:
                                 var score = MatchScoreFor(entry, game);
+                                var nameScore = NameScoreFor(entry, game);
+                                // A blocked listing offers this pairing on exact evidence only - a
+                                // shared Steam App ID, or names that are the same. A fuzzy score is
+                                // precisely what the user said he does not want to see again, and an
+                                // accepted pairing never reaches this branch, which is why blocking a
+                                // listing can never take a tag off a game.
+                                if (blockedListing && !HasExactPairingEvidence(score, nameScore >= 1.0f))
+                                    break;
                                 if (score >= _settings.FuzzyMatchThreshold)
                                 {
                                     // Whatever the name rules score, an entry with no stored decision is one
@@ -1762,7 +1808,6 @@ namespace Playnite.VRMods
                                     // him - as dialog rows when a dialog is open, as the scan summary's
                                     // pending count when it is not. He decides by the mod name in the review
                                     // grid, which the name matching cannot show him.
-                                    var nameScore = NameScoreFor(entry, game);
                                     if (reviewCallback == null)
                                     {
                                         pendingMatches.Add(MakeReviewMatch(sourceId, entry, game, score, MatchDecision.Pending));
@@ -1800,6 +1845,8 @@ namespace Playnite.VRMods
                 }
             }
 
+            ExpireBlocksForListingsNoLongerOffered(blockedKeys, succeededSourceIds, allEntries, blockedKeysStillOffered);
+
             if (currentMatchedGames.Count > 0)
             {
                 var umbrellaTag = EnsureTag(VrModCategories.TagUmbrella);
@@ -1822,7 +1869,13 @@ namespace Playnite.VRMods
             // data loss if the user then cancels the review dialog.
             var keepGameIds = new HashSet<Guid>(currentMatchedGames);
             foreach (var m in pendingMatches)
-                keepGameIds.Add(m.PlayniteGame.Id);
+            {
+                // A pending row always names a game (a block row is never a pending match), but the
+                // game is nullable now and a game missing from the keep set means its tags get stripped
+                // and its decisions cleared - so the test is written, not assumed away.
+                if (m.PlayniteGame is { } pendingGame)
+                    keepGameIds.Add(pendingGame.Id);
+            }
             if (failedSources > 0)
             {
                 _logger.Warn($"VRMod Tag Service: {failedSources} source(s) failed this scan; skipping stale tag removal (previously applied tags are preserved).");
@@ -1858,8 +1911,15 @@ namespace Playnite.VRMods
             // In reviewAll mode the callback gets every match (accepted + rejected + pending) so
             // the review dialog shows all matched games; otherwise just the pending ones.
             var matchesForReview = reviewAll ? reviewMatches : pendingMatches;
+
+            // Blocked listings get a row each, so the block list is readable and undoable in the grid.
+            // Added INSIDE the count check on purpose: rows that only report what is suppressed must not
+            // open a dialog by themselves, because a scan that found nothing new should stay silent
+            // however many listings the user blocked. A dialog he opened deliberately shows them.
             if (reviewCallback != null && matchesForReview.Count != 0)
             {
+                MarkRowsOfBlockedListings(matchesForReview, blockedKeys);
+                matchesForReview.AddRange(BuildBlockRows(blockedKeys, blockedRepresentatives));
                 _logger.Debug($"VRMod Tag Service: Full scan: invoking reviewCallback with {matchesForReview.Count} match(es) (reviewAll={reviewAll}), thread={System.Environment.CurrentManagedThreadId}");
                 reviewCallback(matchesForReview);
                 _logger.Debug("VRMod Tag Service: Full scan: reviewCallback returned");
@@ -1916,6 +1976,10 @@ namespace Playnite.VRMods
 
             var matches = new List<VrModReviewMatchEntry>();
             var haveData = false;
+            // Snapshot, not the live map: this loop is long, and a dialog open on the UI thread can
+            // block or unblock a listing while it runs.
+            var blockedKeys = new HashSet<string>(_settings.GetBlockedKeySnapshot(), StringComparer.Ordinal);
+            var blockedRepresentatives = new Dictionary<string, VrModEntry>(StringComparer.Ordinal);
 
             foreach (var source in enabledSources)
             {
@@ -1929,6 +1993,12 @@ namespace Playnite.VRMods
 
                 foreach (var entry in cached.Entries)
                 {
+                    // Same rule as the scan: the accepted pairings of a blocked listing have to keep
+                    // resolving here too, or the dialog would show a game the scan still tags.
+                    var blockKey = entry.MakeBlockKey(sourceId);
+                    var blockedListing = blockedKeys.Contains(blockKey);
+                    if (blockedListing && !blockedRepresentatives.ContainsKey(blockKey))
+                        blockedRepresentatives[blockKey] = entry;
                     var games = FindGamesByIndex(entry);
                     if (games.Count == 0)
                     {
@@ -1939,6 +2009,11 @@ namespace Playnite.VRMods
                         for (var candidateIndex = 0; candidateIndex < candidateRows.Count; candidateIndex++)
                         {
                             var suggestion = candidateRows[candidateIndex];
+                            // Blocked: exact evidence only, exactly as in the scan path - the two paths
+                            // must agree, or the same library shows a different grid depending on
+                            // whether a fetch happened.
+                            if (blockedListing && !HasExactPairingEvidence(suggestion.DisplayScore, false))
+                                continue;
                             _lastSuggestions ??= new List<(string SourceName, string EntryName, string GameName, string Reason)>();
                             _lastSuggestions.Add((sourceId, entry.GameName, suggestion.Game.Name, suggestion.Reason));
                             var row = MakeReviewMatch(sourceId, entry, suggestion.Game,
@@ -1953,8 +2028,9 @@ namespace Playnite.VRMods
                     foreach (var game in games)
                     {
                         var score = MatchScoreFor(entry, game);
+                        var nameScore = NameScoreFor(entry, game);
                         var status = ReviewRowStatus(GetEntryDecision(sourceId, entry, game.Id), score,
-                            NameScoreFor(entry, game) >= 1.0f, _settings.FuzzyMatchThreshold);
+                            nameScore >= 1.0f, _settings.FuzzyMatchThreshold, blockedListing);
                         if (status == null)
                             continue;
                         matches.Add(MakeReviewMatch(sourceId, entry, game, score, status.Value));
@@ -1968,8 +2044,247 @@ namespace Playnite.VRMods
                 return null;
             }
 
+            // This path is a dialog the user opened, so the blocked listings are shown even when
+            // nothing else is in the list - otherwise "Review" would say "nothing to do" to a user who
+            // came to unblock something.
+            MarkRowsOfBlockedListings(matches, blockedKeys);
+            matches.AddRange(BuildBlockRows(blockedKeys, blockedRepresentatives));
+
             _logger.Info($"VRMod Tag Service: Review from cache: built {matches.Count} review match(es) from the in-memory source cache (no scan).");
             return matches;
+        }
+
+        /// <summary>
+        /// Whether one pairing carries evidence that it IS the same product, as opposed to evidence
+        /// that it resembles one. Two ways for that, and only these two, count: the names are the same
+        /// (<paramref name="exactNameMatch"/>, what the plugin may act on with no decision), or the
+        /// pairing is worth 1.00 - which today only a shared Steam App ID achieves, on names that can
+        /// look completely unrelated ("BONEWORKS" and "Boneworks - VR" are different keys).
+        ///
+        /// This is what a blocked listing is still allowed to offer. A block says "I do
+        /// not own this"; a pairing with exact evidence says "you do", and new information outranks an
+        /// old guess - so it stays in front of the user, who can reject it pair by pair. A fuzzy score
+        /// is not information, it is the same offer he refused, so it is silenced.
+        /// </summary>
+        /// <param name="score">What the pairing is worth as a match (0-1).</param>
+        /// <param name="exactNameMatch">Whether the names are the same.</param>
+        /// <returns>True when the pairing shows exact evidence.</returns>
+        internal static bool HasExactPairingEvidence(float score, bool exactNameMatch)
+            => exactNameMatch || score >= 1.0f;
+
+        /// <summary>
+        /// One row per blocked listing, so the block list is readable and undoable in the grid.
+        /// A block row names no game - that IS the assertion the user made - and carries
+        /// no decision key, which is why the accept/reject path skips it and its only transition is
+        /// Unblock.
+        ///
+        /// It gets that row even when the listing still has a pairing in the grid, which puts the listing's
+        /// <b>Blocked</b> line beside the pairing's own line. The two states are different facts - "stop
+        /// offering this listing" and "this pairing is accepted" - and one status cell can only speak one
+        /// of them: collapsed onto the pairing, the block was neither visible nor reachable to lift.
+        ///
+        /// Where the listing is known (it was in this run's entries, cached or fetched) the row shows
+        /// the listing's own name, link and tag set, so a person can tell WHICH mod he blocked and
+        /// recognise what he is unblocking. Where the source has not been read at all (disabled, or never
+        /// fetched in this process) the row falls back to the stored identity - a Steam App ID or a page
+        /// path - which is honest: it is all the settings hold, and it still names the source.
+        /// </summary>
+        /// <param name="blockedKeys">The block keys as this run snapshotted them.</param>
+        /// <param name="representatives">First entry seen per blocked key, when one was seen.</param>
+        /// <returns>One row per well-formed block key.</returns>
+        private List<VrModReviewMatchEntry> BuildBlockRows(
+            ICollection<string> blockedKeys,
+            Dictionary<string, VrModEntry> representatives)
+        {
+            if (blockedKeys.Count == 0)
+                return new List<VrModReviewMatchEntry>();
+
+            var rows = new List<VrModReviewMatchEntry>(blockedKeys.Count);
+            foreach (var key in blockedKeys)
+            {
+                // A stored key with no source half is corrupt data, and would render as a row with an
+                // empty source column. Leaving it out keeps the grid honest about what it knows.
+                if (!VrModNameMatcher.TrySplitBlockKey(key, out var sourceId, out var identity))
+                    continue;
+
+                representatives.TryGetValue(key, out var entry);
+                var source = _registry.Sources.FirstOrDefault(s => s.SourceId == sourceId);
+                var blockedAt = _settings.GetBlockTimestampUtc(key);
+
+                rows.Add(new VrModReviewMatchEntry
+                {
+                    SourceId = sourceId!,
+                    SourceName = source?.DisplayName ?? sourceId!,
+                    SourceGameName = entry?.GameName ?? identity!,
+                    SourceUrl = entry?.SourceUrl ?? source?.WebsiteUrl,
+                    // The listing's own categories and facets, so the Tags column says what this mod
+                    // would have put on a game. Information only: a block row is never applied.
+                    Categories = entry?.Categories ?? new List<string>(),
+                    Qualities = entry?.Qualities ?? new List<string>(),
+                    Motions = entry?.Motions ?? new List<string>(),
+                    ModStatuses = entry?.Statuses ?? new List<string>(),
+                    Is6DOF = entry?.Is6DOF,
+                    // The row says what kind it is; nothing infers it. This is the only place a listing-level
+                    // block row is born from storage, so it is the only place the flag belongs.
+                    IsBlockRow = true,
+                    BlockState = VrModBlockRowState.Blocked,
+                    PersistedBlocked = true,
+                    ListingIsBlocked = true,
+                    // The stored key travels with the row: the grid shows the listing's name, while the
+                    // key holds its identity, and lifting the block has to address the key - not a
+                    // guess rebuilt from the name.
+                    BlockKey = key,
+                    // A block row has no decision of its own, so its saved date IS the block's: the two
+                    // fields carry the one instant here, and only here. A mapping row keeps them apart.
+                    BlockedAtUtc = blockedAt,
+                    SavedAtUtc = blockedAt,
+                    DecidedAtUtc = blockedAt ?? DateTime.MinValue,
+                });
+            }
+
+            return rows;
+        }
+
+        /// <summary>
+        /// Notes on every mapping row whose listing is blocked, so the grid's <b>Blocked</b> filter finds
+        /// those pairings next to the listing's own line. A blocked listing that still has a pairing is two
+        /// rows: the listing's line saying <b>Blocked</b>, and this pairing saying what it decided (Saved,
+        /// Rejected, Pending). One status cell can speak one fact, and the pairing is still his to change.
+        ///
+        /// The block key comes from the row's own decision key, which is built from the same listing
+        /// identity a block key is - so nothing is guessed from display names, and an App-ID-keyed listing
+        /// whose title differs from the game's still matches its own block.
+        ///
+        /// This deliberately does not set the block axis. A row's
+        /// <see cref="VrModReviewMatchEntry.BlockState"/> means "this row carries a block change the user is
+        /// making"; a listing that is simply blocked already has its own row to carry that.
+        /// </summary>
+        /// <param name="rows">The review rows built for this run; marked in place.</param>
+        /// <param name="blockedKeys">The block keys as this run snapshotted them.</param>
+        private static void MarkRowsOfBlockedListings(
+            List<VrModReviewMatchEntry> rows,
+            HashSet<string> blockedKeys)
+        {
+            if (blockedKeys.Count == 0)
+                return;
+
+            foreach (var row in rows)
+            {
+                if (row.IsBlockRow || row.DecisionKey.Length == 0)
+                    continue;
+
+                var blockKey = VrModNameMatcher.BlockKeyOfDecisionKey(row.DecisionKey);
+                if (blockKey == null || !blockedKeys.Contains(blockKey))
+                    continue;
+
+                row.ListingIsBlocked = true;
+                // The stored key travels with the pairing as well: blocking or lifting addressed from this
+                // row has to use the key, not a guess rebuilt from the name in the grid.
+                row.BlockKey = blockKey;
+            }
+        }
+
+        /// <summary>
+        /// Drops the blocks whose listing a source stopped offering. A block exists to
+        /// stop one listing being offered; once the source does not offer it, the block has nothing left
+        /// to do, and keeping it would hide a re-appearance behind an invisible rule.
+        ///
+        /// A block expires only when this scan read the source in a way that makes absence mean
+        /// something:
+        ///
+        /// - the source is enabled and its fetch SUCCEEDED. A page that fails throws out of the parser
+        ///   (BaseVrModParser.FetchStringAsync throws on a transport failure, a 4xx/5xx or a refused
+        ///   redirect, after bounded retries) and the per-source catch leaves the source out of
+        ///   succeeded sources - so a successful read is complete by construction, and no separate
+        ///   "was it truncated" flag is needed (measured against that code path, 2026-11-30).
+        /// - and it returned at least one entry. A source that answered with nothing proves nothing
+        ///   about any particular listing; it is far likelier to be broken than to have removed every
+        ///   mod it lists.
+        ///
+        /// A source served from cache counts as read: the cache holds the last COMPLETE listing, so
+        /// asking it is asking the source's most recent answer. A source that is disabled, missing from
+        /// the registry, failed, or empty is simply absent from the counts and expires nothing.
+        ///
+        /// The consequence of guessing wrong is one re-block, which is why this is deliberately eager -
+        /// and the reason it is logged: a block that quietly disappeared is a suggestion that came back
+        /// for no visible reason, and this line is the only explanation the user can be given.
+        /// </summary>
+        /// <param name="blockedKeys">The block keys as this scan snapshotted them.</param>
+        /// <param name="succeededSourceIds">Sources whose fetch this run reached the end of.</param>
+        /// <param name="allEntries">What every enabled source produced this run.</param>
+        /// <param name="blockedKeysStillOffered">Blocked keys seen among those entries.</param>
+        private void ExpireBlocksForListingsNoLongerOffered(
+            IReadOnlyCollection<string> blockedKeys,
+            System.Collections.Concurrent.ConcurrentBag<string> succeededSourceIds,
+            ConcurrentDictionary<string, ConcurrentBag<VrModEntry>> allEntries,
+            HashSet<string> blockedKeysStillOffered)
+        {
+            if (blockedKeys.Count == 0)
+                return;
+
+            var authoritative = new Dictionary<string, int>(StringComparer.Ordinal);
+            foreach (var sourceId in succeededSourceIds)
+            {
+                if (allEntries.TryGetValue(sourceId, out var entries) && !entries.IsEmpty)
+                    authoritative[sourceId] = entries.Count;
+            }
+
+            var expired = ExpiredBlockKeys(blockedKeys, authoritative, blockedKeysStillOffered);
+            foreach (var key in expired)
+            {
+                if (!_settings.ClearListingBlocked(key))
+                    continue;
+
+                VrModNameMatcher.TrySplitBlockKey(key, out var sourceId, out var listing);
+                // Both halves can be null in principle (a stored key that is not a block key), and the
+                // log is the one place a user is told why a block vanished - so it names the unknown
+                // rather than throwing on a corrupt entry or printing an empty string.
+                var listingText = listing ?? "(unrecognised block)";
+                var sourceText = _registry.Sources.FirstOrDefault(s => s.SourceId == sourceId)?.DisplayName
+                    ?? sourceId
+                    ?? "(unknown source)";
+                _logger.Info(
+                    $"VRMod Tag Service: Lifted the block on '{SafeLogText(listingText)}' (source {SafeLogText(sourceText)}): "
+                    + "this source no longer offers that listing.");
+            }
+        }
+
+        /// <summary>
+        /// Which stored blocks a scan authorises dropping: blocked, absent from what the source offered,
+        /// and read from a source whose read counted. Pure, so the three conditions are testable without
+        /// a network, a registry or a library.
+        /// </summary>
+        /// <param name="blockedKeys">Stored block keys.</param>
+        /// <param name="authoritativeEntryCounts">
+        /// Entry count per source this scan read authoritatively (succeeded AND non-empty). A source
+        /// that is disabled, absent, failed or empty is not in here - absence from a listing set nobody
+        /// read is not evidence of absence.
+        /// </param>
+        /// <param name="blockedKeysStillOffered">Blocked keys present among this scan's entries.</param>
+        /// <returns>The block keys to remove, in the order they were asked about.</returns>
+        internal static List<string> ExpiredBlockKeys(
+            IEnumerable<string> blockedKeys,
+            Dictionary<string, int> authoritativeEntryCounts,
+            ICollection<string> blockedKeysStillOffered)
+        {
+            var expired = new List<string>();
+            foreach (var key in blockedKeys)
+            {
+                // A stored key with no source half is corrupt data, not a block of any listing; leaving
+                // it alone is right, and it can never match a listing either.
+                if (!VrModNameMatcher.TrySplitBlockKey(key, out var sourceId, out _))
+                    continue;
+
+                if (!authoritativeEntryCounts.TryGetValue(sourceId!, out var entryCount) || entryCount == 0)
+                    continue;
+
+                if (blockedKeysStillOffered.Contains(key))
+                    continue;
+
+                expired.Add(key);
+            }
+
+            return expired;
         }
 
         /// <summary>
@@ -1987,8 +2302,11 @@ namespace Playnite.VRMods
         /// <param name="score">What the pairing is worth as a match (0–1).</param>
         /// <param name="autoAccept">Whether the plugin may apply it with no decision (exact name match).</param>
         /// <param name="threshold">The fuzzy-match threshold (0–1).</param>
+        /// <param name="blocked">Whether the listing this pairing comes from is blocked.
+        /// A blocked listing keeps its decided mappings and any pairing with exact evidence, and offers
+        /// no fuzzy suggestion: the row that would have been Pending is no row at all.</param>
         /// <returns>The row status, or null for no row.</returns>
-        internal static MatchDecision? ReviewRowStatus(MatchDecision decision, float score, bool autoAccept, float threshold)
+        internal static MatchDecision? ReviewRowStatus(MatchDecision decision, float score, bool autoAccept, float threshold, bool blocked = false)
         {
             switch (decision)
             {
@@ -1998,6 +2316,8 @@ namespace Playnite.VRMods
                     return MatchDecision.Rejected;
                 default: // Pending: reviewable only at or above the threshold.
                     if (score < threshold)
+                        return null;
+                    if (blocked && !HasExactPairingEvidence(score, autoAccept))
                         return null;
                     return autoAccept ? MatchDecision.Accepted : MatchDecision.Pending;
             }
@@ -2346,6 +2666,9 @@ namespace Playnite.VRMods
             // the two names score.
             var gameAppIds = GetGameSteamAppIds(game);
 
+            // Blocked listings, snapshotted once for the whole catalog walk (see RunFullScanAsync).
+            var blockedKeys = new HashSet<string>(_settings.GetBlockedKeySnapshot(), StringComparer.Ordinal);
+
             foreach (var kvp in allEntries)
             {
                 var sourceId = kvp.Key;
@@ -2396,6 +2719,15 @@ namespace Playnite.VRMods
                             var score = steamIdMatch
                                 ? 1.0f
                                 : BestNameScore(GetNormalizedEntryName(entry.GameName), normalizedGame, normalizedGameTail);
+                            // A blocked listing offers this game on exact evidence only -
+                            // the same rule the full scan and the cache builder apply. The Accepted
+                            // branch above is deliberately not filtered: this path rebuilds the game's
+                            // tags from its accepted matches and strips what nothing backs, so dropping
+                            // a blocked listing's accepted pairing here would take its tags off - the
+                            // one thing a block must never do.
+                            if (blockedKeys.Contains(entry.MakeBlockKey(sourceId))
+                                && !HasExactPairingEvidence(score, NameScoreFor(entry, game) >= 1.0f))
+                                break;
                             if (score >= threshold)
                             {
                                 // The names agree and the App IDs do not: that is a refusal, not a near

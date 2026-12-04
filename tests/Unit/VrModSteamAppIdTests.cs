@@ -172,7 +172,7 @@ namespace PlayniteVRMods.Tests.Unit
 
             var rows = RunFullScan(NewService(new VrModTagSettings(), new StubParser(SourceId, listing)));
 
-            var row = rows.FirstOrDefault(r => r.PlayniteGame.Id == game.Id && !r.IsSuggestion);
+            var row = rows.FirstOrDefault(r => r.PlayniteGame?.Id == game.Id && !r.IsSuggestion);
             Assert.That(row, Is.Not.Null, "the App ID both sides publish matched them");
             Assert.That(row.Status, Is.EqualTo(MatchDecision.Pending),
                 "matched by that id, and shown for the decision rather than applied on it");
@@ -217,9 +217,9 @@ namespace PlayniteVRMods.Tests.Unit
 
             Assert.That(TagNames(game), Is.Empty,
                 "nothing is applied to a pairing nobody has decided on");
-            Assert.That(RunFullScan(service).Where(r => r.PlayniteGame.Id == game.Id && !r.IsSuggestion).ToList(),
+            Assert.That(RunFullScan(service).Where(r => r.PlayniteGame?.Id == game.Id && !r.IsSuggestion).ToList(),
                 Has.Count.EqualTo(1), "the match is reported, not swallowed");
-            var row = RunFullScan(service).First(r => r.PlayniteGame.Id == game.Id && !r.IsSuggestion);
+            var row = RunFullScan(service).First(r => r.PlayniteGame?.Id == game.Id && !r.IsSuggestion);
             Assert.That(row.Status, Is.EqualTo(MatchDecision.Pending),
                 "a new match is something the user sees and decides, not a silent change");
             Assert.That(row.Score, Is.EqualTo(1.0f),
@@ -246,7 +246,7 @@ namespace PlayniteVRMods.Tests.Unit
             service.ScanGameAsync(game, rows2 => rows.AddRange(rows2)).GetAwaiter().GetResult();
 
             Assert.That(rows.Count, Is.EqualTo(1));
-            Assert.That(rows[0].PlayniteGame.Id, Is.EqualTo(game.Id));
+            Assert.That(rows[0].PlayniteGame?.Id, Is.EqualTo(game.Id));
             Assert.That(rows[0].Score, Is.EqualTo(1.0f),
                 "an App ID match is not a fuzzy guess, so it is not scored as one");
             Assert.That(rows[0].Status, Is.EqualTo(MatchDecision.Pending),
@@ -301,7 +301,7 @@ namespace PlayniteVRMods.Tests.Unit
             var service = NewService(new VrModTagSettings(), new StubParser(SourceId, listing));
 
             var rows = RunFullScan(service, reviewAll: true);
-            var row = rows.FirstOrDefault(r => r.PlayniteGame.Id == game.Id);
+            var row = rows.FirstOrDefault(r => r.PlayniteGame?.Id == game.Id);
 
             Assert.That(row, Is.Not.Null, "the pairing is shown, not swallowed");
             Assert.That(row!.IsSuggestion, Is.True, "it is offered, not asserted");
@@ -325,7 +325,7 @@ namespace PlayniteVRMods.Tests.Unit
             RunFullScan(service);
 
             Assert.That(TagNames(game), Does.Contain(VrModCategories.TagNameFor(VrModCategories.UeVr)));
-            Assert.That(RunFullScan(service).Any(r => r.PlayniteGame.Id == game.Id && r.IsSuggestion),
+            Assert.That(RunFullScan(service).Any(r => r.PlayniteGame?.Id == game.Id && r.IsSuggestion),
                 Is.False, "a decided pairing is not asked again");
         }
 
@@ -338,7 +338,7 @@ namespace PlayniteVRMods.Tests.Unit
             var listing = new VrModEntry { GameName = "Resident Evil 4", Category = "VorpX" };
 
             var rows = RunFullScan(NewService(new VrModTagSettings(), new StubParser(SourceId, listing)), reviewAll: true);
-            var row = rows.FirstOrDefault(r => r.PlayniteGame.Id == game.Id);
+            var row = rows.FirstOrDefault(r => r.PlayniteGame?.Id == game.Id);
 
             // Seeding an accepted decision here would prove nothing: a decided pair is not vetoed, so the
             // test would pass with a veto that fires on silence. What the veto has to be checked against
@@ -360,7 +360,7 @@ namespace PlayniteVRMods.Tests.Unit
             var listing = new VrModEntry { GameName = "Resident Evil 4", SteamAppId = "434120", Category = "VorpX" };
 
             var rows = RunFullScan(NewService(new VrModTagSettings(), new StubParser(SourceId, listing)), reviewAll: true);
-            var row = rows.FirstOrDefault(r => r.PlayniteGame.Id == game.Id);
+            var row = rows.FirstOrDefault(r => r.PlayniteGame?.Id == game.Id);
 
             // See the test above: an accepted decision would step over the veto this checks for.
             Assert.That(row, Is.Not.Null,
@@ -390,10 +390,10 @@ namespace PlayniteVRMods.Tests.Unit
 
             var rows = RunFullScan(NewService(new VrModTagSettings(), new StubParser(SourceId, listing)));
 
-            Assert.That(rows.Where(r => r.PlayniteGame.Id == game.Id && !r.IsSuggestion).ToList(),
+            Assert.That(rows.Where(r => r.PlayniteGame?.Id == game.Id && !r.IsSuggestion).ToList(),
                 Has.Count.EqualTo(1),
                 "either id pairs them; the second one is not a near miss and is not treated as one");
-            Assert.That(rows.First(r => r.PlayniteGame.Id == game.Id && !r.IsSuggestion).Score,
+            Assert.That(rows.First(r => r.PlayniteGame?.Id == game.Id && !r.IsSuggestion).Score,
                 Is.EqualTo(1.0f));
         }
 

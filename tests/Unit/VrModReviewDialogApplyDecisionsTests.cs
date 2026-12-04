@@ -349,5 +349,61 @@ namespace PlayniteVRMods.Tests.Unit
             Assert.DoesNotThrow(() =>
                 VrModReviewDialog.ApplyDecisions(_api, _settings, new List<VrModReviewMatchEntry>()));
         }
+
+        // --- A block row is not a decision ------------------------------------
+
+        /// <summary>A listing the user blocked: no game, no decision key, nothing Save can write.</summary>
+        private static VrModReviewMatchEntry BlockRow(string listing, VrModBlockRowState state)
+            => new()
+            {
+                SourceId = SourceId,
+                SourceGameName = listing,
+                DecisionKey = string.Empty,
+                PlayniteGame = null,
+                BlockState = state,
+            };
+
+        /// <summary>
+        /// A block row names no game and carries no decision key, so Save has to walk past it. The two
+        /// failure modes this rules out are the ones the design refuses: dereferencing a null game, and
+        /// filing a decision under an empty key where no lookup can ever find it again. The mapping row
+        /// beside it still saves - the guard filters the batch, it does not abort it.
+        /// </summary>
+        [Test]
+        public void ApplyDecisions_BlockRow_IsSkippedAndDoesNotDisturbTheRest()
+        {
+            var game = MakeGame("BONEWORKS");
+            var accepted = MakeMatch(game, "BoneWorks (UEVR Profile)", MatchDecision.Accepted, null);
+
+            VrModReviewDialog.ApplyDecisions(_api, _settings, new List<VrModReviewMatchEntry>
+            {
+                BlockRow("Resident Evil 4 (UEVR)", VrModBlockRowState.Blocked),
+                accepted,
+                BlockRow("Muse", VrModBlockRowState.Unblocked),
+            });
+
+            AssertDecision("BoneWorks (UEVR Profile)", game.Id, MatchDecision.Accepted);
+            Assert.That(GameHasTag(game, VrModCategories.TagUmbrella), Is.True);
+            Assert.That(_settings.SnapshotMatchDecisions(), Has.Count.EqualTo(1),
+                "the block rows wrote no decision of their own");
+        }
+
+        /// <summary>
+        /// A batch of nothing but block rows is a user who only blocked and unblocked listings. Saving
+        /// must touch no tag and store no decision - a tag created here would be a tag on no game at
+        /// all, which is the same accident as a decision against an empty key.
+        /// </summary>
+        [Test]
+        public void ApplyDecisions_OnlyBlockRows_WritesNothingAnywhere()
+        {
+            VrModReviewDialog.ApplyDecisions(_api, _settings, new List<VrModReviewMatchEntry>
+            {
+                BlockRow("Resident Evil 4 (UEVR)", VrModBlockRowState.Blocked),
+                BlockRow("Muse", VrModBlockRowState.Unblocked),
+            });
+
+            Assert.That(_settings.SnapshotMatchDecisions(), Is.Empty);
+            Assert.That(_tags.Items, Is.Empty, "no tag is minted for a row that names no game");
+        }
     }
 }

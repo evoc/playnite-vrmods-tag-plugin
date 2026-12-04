@@ -83,4 +83,110 @@ namespace PlayniteVRMods.Tests.Unit
             Assert.Throws<NotImplementedException>(() => _converter.ConvertBack(Visibility.Visible, null, null, null));
         }
     }
+
+    /// <summary>
+    /// The review dialog's Status cell takes its TEXT from the row status (block axis included), so its
+    /// colour has to come from that same value. It used to come from the decision, which made a blocked
+    /// pairing - a row reading "Blocked" - wear the green of a saved accept.
+    ///
+    /// The colours themselves are Playnite theme keys, so two things are pinned here: which key each state
+    /// asks for (a state silently switching to a literal colour is invisible in a dark theme, where the
+    /// fallbacks happen to look right), and that a theme's brush beats the fallback - while a theme that
+    /// defines only some keys still gets its own answer per state.
+    /// </summary>
+    [TestFixture]
+    public class VrModReviewRowStatusToBrushConverterTests
+    {
+        private readonly VrModReviewRowStatusToBrushConverter _converter =
+            new VrModReviewRowStatusToBrushConverter();
+
+        [Test]
+        public void Accepted_WithoutATheme_FallsBackToGreen()
+        {
+            var brush = _converter.Convert(VrModReviewRowStatus.Accepted, null, null, null);
+            Assert.That(brush, Is.EqualTo(Brushes.Green));
+        }
+
+        [Test]
+        public void Rejected_WithoutATheme_FallsBackToOrangeRed()
+        {
+            var brush = _converter.Convert(VrModReviewRowStatus.Rejected, null, null, null);
+            Assert.That(brush, Is.EqualTo(Brushes.OrangeRed));
+        }
+
+        [Test]
+        public void BlockStates_WithoutATheme_AreMuted()
+        {
+            var blocked = _converter.Convert(VrModReviewRowStatus.Blocked, null, null, null);
+            Assert.That(blocked, Is.EqualTo(Brushes.Gray),
+                "a block is inert: it stops a listing being offered, and takes nothing back");
+
+            var unblocked = _converter.Convert(VrModReviewRowStatus.Unblocked, null, null, null);
+            Assert.That(unblocked, Is.EqualTo(Brushes.Gray));
+        }
+
+        [Test]
+        public void Pending_WithoutATheme_IsMuted()
+        {
+            var brush = _converter.Convert(VrModReviewRowStatus.Pending, null, null, null);
+            Assert.That(brush, Is.EqualTo(Brushes.Gray));
+        }
+
+        [Test]
+        public void EachState_NamesTheThemeKeyItWants()
+        {
+            Assert.That(VrModReviewRowStatusToBrushConverter.ThemeColorFor(VrModReviewRowStatus.Accepted).Key,
+                Is.EqualTo("PositiveRatingBrush"));
+            Assert.That(VrModReviewRowStatusToBrushConverter.ThemeColorFor(VrModReviewRowStatus.Rejected).Key,
+                Is.EqualTo("NegativeRatingBrush"));
+            Assert.That(VrModReviewRowStatusToBrushConverter.ThemeColorFor(VrModReviewRowStatus.Blocked).Key,
+                Is.EqualTo("TextBrushDarker"));
+            Assert.That(VrModReviewRowStatusToBrushConverter.ThemeColorFor(VrModReviewRowStatus.Unblocked).Key,
+                Is.EqualTo("TextBrushDarker"));
+            Assert.That(VrModReviewRowStatusToBrushConverter.ThemeColorFor(VrModReviewRowStatus.Pending).Key,
+                Is.EqualTo("TextBrushDarker"));
+        }
+
+        [Test]
+        public void AThemedBrush_WinsOverTheFallback()
+        {
+            // Playnite's own default-theme values, so a test that passes by coincidence of equal colours
+            // is impossible: none of these are a named WPF brush.
+            var positive = new SolidColorBrush(Color.FromRgb(0x78, 0xff, 0xa0));
+            var negative = new SolidColorBrush(Color.FromRgb(0xff, 0x6b, 0x6b));
+            var muted = new SolidColorBrush(Color.FromRgb(0x9a, 0x9a, 0x9a));
+
+            Func<string, object?> lookup = key => key switch
+            {
+                "PositiveRatingBrush" => positive,
+                "NegativeRatingBrush" => negative,
+                "TextBrushDarker" => muted,
+                _ => null,
+            };
+
+            Assert.That(VrModReviewRowStatusToBrushConverter.BrushFor(VrModReviewRowStatus.Accepted, lookup),
+                Is.EqualTo(positive));
+            Assert.That(VrModReviewRowStatusToBrushConverter.BrushFor(VrModReviewRowStatus.Rejected, lookup),
+                Is.EqualTo(negative));
+            Assert.That(VrModReviewRowStatusToBrushConverter.BrushFor(VrModReviewRowStatus.Blocked, lookup),
+                Is.EqualTo(muted));
+        }
+
+        [Test]
+        public void AThemeDefiningOnlySomeKeys_StillAnswersEachStateItsOwn()
+        {
+            // A theme is not obliged to define the rating brushes. The states it cannot answer take this
+            // dialog's own fallback; they must not borrow a neighbour's, which is how a status column
+            // silently turns one colour.
+            var negative = new SolidColorBrush(Color.FromRgb(0xff, 0x6b, 0x6b));
+            Func<string, object?> lookup = key => key == "NegativeRatingBrush" ? negative : (object?)null;
+
+            Assert.That(VrModReviewRowStatusToBrushConverter.BrushFor(VrModReviewRowStatus.Rejected, lookup),
+                Is.EqualTo(negative));
+            Assert.That(VrModReviewRowStatusToBrushConverter.BrushFor(VrModReviewRowStatus.Accepted, lookup),
+                Is.EqualTo(Brushes.Green));
+            Assert.That(VrModReviewRowStatusToBrushConverter.BrushFor(VrModReviewRowStatus.Pending, lookup),
+                Is.EqualTo(Brushes.Gray));
+        }
+    }
 }

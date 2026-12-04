@@ -544,6 +544,65 @@ namespace PlayniteVRMods.Tests.Unit
             Assert.That(vm.ListedCount, Is.Zero);
         }
 
+        /// <summary>
+        /// The Blocked column reads the store rather than the last scan, because blocking is a decision
+        /// the user made and not a fact the source reported: the listing is still counted in Lists, and
+        /// the two numbers next to each other are what tells him how much of a source he silenced.
+        /// </summary>
+        [Test]
+        public void BlockedCount_CountsThisSourcesBlocksAcrossItsRows()
+        {
+            var source = new TestSource("rototrobot", "RototRobot");
+            var settings = new VrModTagSettings();
+            settings.SetListingBlocked(VrModNameMatcher.MakeBlockKey("rototrobot", "BoneWorks (UEVR Profile)"), DateTime.UtcNow);
+            settings.SetListingBlocked(VrModNameMatcher.MakeBlockKey("rototrobot", "Muse"), DateTime.UtcNow);
+            settings.SetListingBlocked(VrModNameMatcher.MakeBlockKey("uevr", "Resident Evil 4 (UEVR)"), DateTime.UtcNow);
+
+            var vm = new VrModSourceRowViewModel(source, settings);
+
+            Assert.That(vm.BlockedCount, Is.EqualTo(2), "this source's blocks only");
+            Assert.That(
+                new VrModSourceRowViewModel(new TestSource("uevr", "UEVR Profiles"), settings).BlockedCount,
+                Is.EqualTo(1));
+        }
+
+        /// <summary>
+        /// A source with nothing blocked shows a blank-zero, not an error and not a stale figure: the
+        /// column has to be trustworthy enough that a 0 means "you blocked nothing here".
+        /// </summary>
+        [Test]
+        public void BlockedCount_NothingBlocked_IsZero()
+        {
+            var source = new TestSource("rototrobot", "RototRobot");
+            var vm = new VrModSourceRowViewModel(source, new VrModTagSettings());
+
+            Assert.That(vm.BlockedCount, Is.Zero);
+        }
+
+        /// <summary>
+        /// The settings page's blocked figure is refreshed by the same pass as the games count, so it
+        /// moves when the review dialog saves and when a reset clears everything - the two moments that
+        /// method is already called for. A count read only once at dialog open would outlive both.
+        /// </summary>
+        [Test]
+        public void SettingsViewModel_BlockedCount_RefreshesWithTheDecisionCounters()
+        {
+            var plugin = Substitute.For<VrModTagPlugin>(Substitute.For<IPlayniteAPI>());
+            var vm = new VrModSettingsViewModel(plugin, new VrModSourceRegistry());
+            var settings = new VrModTagSettings();
+            settings.SetListingBlocked(VrModNameMatcher.MakeBlockKey("rototrobot", "Muse"), DateTime.UtcNow);
+            settings.SetListingBlocked(VrModNameMatcher.MakeBlockKey("uevr", "BoneWorks (UEVR Profile)"), DateTime.UtcNow);
+            vm.Settings = settings;
+
+            vm.RefreshDecisionLists();
+            Assert.That(vm.BlockedCount, Is.EqualTo(2));
+
+            settings.ClearAllDecisions();
+            vm.RefreshDecisionLists();
+            Assert.That(vm.BlockedCount, Is.Zero,
+                "'Reset all decisions' clears blocks too, and the figure moves with the store");
+        }
+
         [Test]
         public void MatchedCount_CountsOnlyAcceptedDecisionsForSource()
         {

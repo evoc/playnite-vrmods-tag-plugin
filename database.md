@@ -120,8 +120,8 @@ collects them per game in `GetGameSteamAppIds`. What they accept:
 
 Canonical form both directions: digits only, no longer than a real
 App ID, leading zeros stripped, `0` rejected (`TryCanonicalizeAppId`,
-`VrModTagService.cs:994`). The per-game list is `ComputeGameSteamAppIds`
-(`:1022`): store links first, then the provider id, deduped in first-seen order.
+`VrModTagService.cs:1032`). The per-game list is `ComputeGameSteamAppIds`
+(`:1054`): store links first, then the provider id, deduped in first-seen order.
 Source-side ids pass the same shape gate (`VrModEntry.NormalizeSteamAppId`);
 a value that cannot be an App ID is dropped rather than matched on.
 
@@ -175,8 +175,8 @@ game.TagIds?.Remove(tag.Id);
 2. The library side collects each game's ids from
    its `Links` (`store.steampowered.com/app/{id}/`)
    and, for a Steam-integrated game, its `GameId`
-3. Compare the ids: `SteamIdsMatch` (`source/VrModTagService.cs:1096`)
-   pairs a listing with a game; `SteamIdsConflict` (`:1105`)
+3. Compare the ids: `SteamIdsMatch` (`source/VrModTagService.cs:1134`)
+pairs a listing with a game; `SteamIdsConflict` (`:1143`)
    refuses a pairing when both sides carry ids and none agree
 
 ```csharp
@@ -221,7 +221,7 @@ on game, or no Steam ID on source entry):
    step 3, `VrModTagService.cs:1241-1253`): every game
    sharing the name, unless the App IDs conflict
 3. **Levenshtein similarity** — `VrModNameMatcher.ComputeSimilarity`
-   (`VrModNameMatcher.cs:184`), returned only at or above
+   (`VrModNameMatcher.cs:403`), returned only at or above
    `FuzzyMatchThreshold` (default 0.8, validated 0.5-1.0)
 4. **A plain substring is never a match** on its own — see the Containment
    rule in [architecture.md](architecture.md#matching-no-substring)

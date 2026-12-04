@@ -119,7 +119,14 @@ there are to change what backs it:
 | **Reject all assigned VR mods on this game...** (the same menu) | The assigned mods' tags and links. The decisions stay, as refusals, so those pairings are not offered again. |
 | **Reset all decisions** (review dialog) → **Reset and remove tags** | Every `VRMod*` tag in your library. The **Reset only** option clears the decisions and leaves every tag where it is. |
 | Turn a source off in [settings](settings.md) | Playnite asks *Remove the VRMod tags that came from "…"?* Tags another source also backs are kept. **Cancel** — or closing that question — leaves them all. |
+| **Block this mod** on a listing in the [review dialog](review.md) | **Nothing.** A block says a source should stop *offering* a listing; it changes no decision, so it takes nothing off. The tags and the link of an accepted pairing stay exactly as they were — and the plugin keeps re-applying them, because the accepted pairing behind them is still there. |
 | Nothing at all | When a mod's listing disappears from every source, the next full scan takes the tags it used to back off the game. A tag never outlives the match behind it. (If a source failed during that scan, the plugin removes nothing — it keeps the tags rather than guess. See [when a source is down](getting-started.md#when-a-source-is-down-or-you-cancel-a-scan).) |
+
+The one place a block touches your library is the exception it asks about:
+blocking a listing whose pairing you had **accepted** offers to revert that
+pairing as well, and reverting is the row above ("set a decided row back to
+Pending") — the same mechanism, applied only to the rows you selected. Decline,
+and the block is a filter and nothing more.
 
 **What counts as "ours" is the tag's name.** The plugin only ever
 removes a tag named `VRMod` or `VRMod …`, and it never relies on a

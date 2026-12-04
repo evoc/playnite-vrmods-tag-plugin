@@ -488,6 +488,18 @@ namespace Playnite.VRMods
         public string MakeDecisionKey(string sourceId, Guid gameId)
             => VrModNameMatcher.MakeDecisionKey(sourceId, DecisionKeyComponent, gameId);
 
+        /// <summary>
+        /// The settings key of the block "this source listing is not offered to me": the listing's
+        /// <see cref="DecisionKeyComponent"/> and the source, with no game (see
+        /// <see cref="VrModNameMatcher.MakeBlockKey"/>). Same identity half as
+        /// <see cref="MakeDecisionKey"/>, so the listing a user blocked is the listing a scan
+        /// silences — including across a rename on the site, where the App ID or page URL is what
+        /// stayed the same.
+        /// </summary>
+        /// <param name="sourceId">The source that published the listing.</param>
+        public string MakeBlockKey(string sourceId)
+            => VrModNameMatcher.MakeBlockKey(sourceId, DecisionKeyComponent);
+
         private string ComputeDecisionKeyComponent()
         {
             var appId = SteamAppId;

@@ -43,28 +43,13 @@ namespace Playnite.VRMods
             if (value is string text)
             {
                 if (text.StartsWith("Error:", StringComparison.OrdinalIgnoreCase))
-                    return ThemeBrush("NegativeRatingBrush", Brushes.Red);
+                    return ThemeBrushes.Find("NegativeRatingBrush", Brushes.Red);
                 if (text.StartsWith("No data:", StringComparison.OrdinalIgnoreCase))
-                    return ThemeBrush("MixedRatingBrush", Brushes.Orange);
+                    return ThemeBrushes.Find("MixedRatingBrush", Brushes.Orange);
                 if (text.StartsWith("Last scan:", StringComparison.OrdinalIgnoreCase))
-                    return ThemeBrush("PositiveRatingBrush", Brushes.Green);
+                    return ThemeBrushes.Find("PositiveRatingBrush", Brushes.Green);
             }
-            return ThemeBrush("TextBrushDarker", Brushes.Gray);
-        }
-
-        /// <summary>
-        /// Resolves a Playnite theme brush by resource key so status colors track the active
-        /// theme. Falls back to <paramref name="fallback"/> when the key is unavailable
-        /// (no application, or the theme does not define the key — e.g. unit tests).
-        /// </summary>
-        /// <param name="key">The theme resource key (e.g. "PositiveRatingBrush").</param>
-        /// <param name="fallback">Static brush returned when the key is unavailable.</param>
-        private static Brush ThemeBrush(string key, Brush fallback)
-        {
-            var app = Application.Current;
-            if (app != null && app.TryFindResource(key) is Brush brush)
-                return brush;
-            return fallback;
+            return ThemeBrushes.Find("TextBrushDarker", Brushes.Gray);
         }
 
         /// <summary>

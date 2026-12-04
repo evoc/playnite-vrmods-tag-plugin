@@ -32,7 +32,7 @@
     -->
     <Window.Resources>
         <ResourceDictionary>
-            <local:MatchDecisionToBrushConverter x:Key="MatchDecisionToBrush"/>
+            <local:VrModReviewRowStatusToBrushConverter x:Key="RowStatusToBrush"/>
 
             <!-- Secondary/muted text: theme font (small) + dimmed text color. -->
             <Style x:Key="VrTextMuted" TargetType="TextBlock">
@@ -239,10 +239,17 @@
                      first (see OnGridPreviewMouseRightButtonUp), so a single right-click scopes to
                      that row. -->
                 <DataGrid.ContextMenu>
-                    <ContextMenu>
+                    <ContextMenu x:Name="RowContextMenu" Opened="RowContextMenu_Opened">
                         <MenuItem Header="Accept" Click="AcceptMenuItem_Click"/>
                         <MenuItem Header="Reject" Click="RejectMenuItem_Click"/>
                         <MenuItem Header="Set to Pending" Click="PendingMenuItem_Click"/>
+                        <Separator/>
+                        <!-- Blocking is a decision about the SOURCE LISTING, not about one game: it says
+                             "I do not own what this lists, stop offering it". Its label names what it
+                             will do (including any mapping it would remove), and its scope is the
+                             selection only - never everything the filter happens to show. -->
+                        <MenuItem x:Name="BlockMenuItem" Header="Block this mod for other games" Click="BlockMenuItem_Click"/>
+                        <MenuItem x:Name="UnblockMenuItem" Header="Unblock" Click="UnblockMenuItem_Click"/>
                     </ContextMenu>
                 </DataGrid.ContextMenu>
                 <DataGrid.Columns>
@@ -256,8 +263,11 @@
                     <DataGridTemplateColumn x:Name="StatusColumn" Header="Status" Width="90" SortMemberPath="StatusSortRank">
                         <DataGridTemplateColumn.CellTemplate>
                             <DataTemplate>
+                                <!-- Text and colour come from the SAME axis: RowStatus is what the grid
+                                     reports, block states included. Binding the colour to the decision made
+                                     a blocked row read "Blocked" in the green of a saved accept. -->
                                 <TextBlock Text="{Binding DisplayStatusText}"
-                                           Foreground="{Binding Status, Converter={StaticResource MatchDecisionToBrush}}"
+                                           Foreground="{Binding RowStatus, Converter={StaticResource RowStatusToBrush}}"
                                            Background="Transparent"
                                            ToolTip="{Binding ReasonTooltip}">
                                     <TextBlock.Style>
@@ -275,13 +285,34 @@
                     </DataGridTemplateColumn>
                     <DataGridTextColumn x:Name="SourceColumn" Header="Source" Binding="{Binding SourceName}" SortMemberPath="SourceName" IsReadOnly="True" Width="150"/>
                     <DataGridTextColumn x:Name="SourceEntryColumn" Header="Source Entry" Binding="{Binding SourceGameName}" SortMemberPath="SourceGameName" IsReadOnly="True" Width="200"/>
-                    <DataGridTextColumn x:Name="GameColumn" Header="Game" Binding="{Binding GameDisplayName}" SortMemberPath="GameDisplayName" IsReadOnly="True" Width="220"/>
+                    <DataGridTextColumn x:Name="GameColumn" Header="Game" Binding="{Binding GameDisplayName}" SortMemberPath="GameDisplayName" IsReadOnly="True" Width="220">
+                        <!-- No block styling on this cell, and it used to have some: a dim on any row whose
+                             BlockState was set. That dim was a leftover from the single-row design, where it
+                             sat on the very row reading "Blocked" and so agreed with it. Now a pairing row
+                             carries BlockState only as the write it will hand to the next Save, so the dim
+                             fell on rows reading "Suggested" - a row looking inert while its own status says
+                             otherwise. A block is shown by the listing's own line, and a pairing row says and
+                             looks like its decision. The destructive case needs no dim either: blocking a
+                             SAVED mapping reverts that row to Pending, which is a visible change of state
+                             rather than a shade of one. -->
+                        <DataGridTextColumn.CellStyle>
+                            <Style TargetType="DataGridCell">
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding BlockState}" Value="Blocked">
+                                        <Setter Property="Opacity" Value="0.45"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </DataGridTextColumn.CellStyle>
+                    </DataGridTextColumn>
                     <DataGridTextColumn x:Name="ScoreColumn" Header="Score" Binding="{Binding Score, StringFormat={}{0:F2}}" SortMemberPath="Score" IsReadOnly="True" Width="60"/>
-                    <!-- Saved at: when the current decision was last saved to JSON ("—" when none).
-                         Hidden by default (Columns… menu shows it unchecked): it only carries data
-                         for already-decided matches, which the notification/pending-only flow
-                         does not show. -->
-                    <DataGridTextColumn x:Name="SavedAtColumn" Header="Saved at" Binding="{Binding SavedAtDisplay}" SortMemberPath="SavedAtDisplay" IsReadOnly="True" Width="130" Visibility="Collapsed"/>
+                    <!-- Saved at: when the state this row reports was last saved to JSON ("—" when none):
+                         a pairing's decision, or, on a blocked listing's own line, the block. Hidden by
+                         default (Columns… menu shows it unchecked): it only carries data for already-saved
+                         rows, which the notification/pending-only flow does not show. Sorted on the date
+                         itself, not on this text - "—" is not a date, and block dates do not belong in a
+                         string comparison against decision dates. -->
+                    <DataGridTextColumn x:Name="SavedAtColumn" Header="Saved at" Binding="{Binding SavedAtDisplay}" SortMemberPath="SavedAtSortKey" IsReadOnly="True" Width="130" Visibility="Collapsed"/>
                     <!-- Tags: the tags that would be applied (category + facets). Italic with a
                          trailing "&#x2191;" marker when this accepted match's source tags changed since
                          the last accept (the "Changed" column and the cell tooltip show the detail).

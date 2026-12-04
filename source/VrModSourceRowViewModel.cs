@@ -315,6 +315,16 @@ namespace Playnite.VRMods
         }
 
         /// <summary>
+        /// How many of this source's listings the user blocked with "Block this mod".
+        ///
+        /// A count of stored decisions, not of what the last scan offered - which is why it stands beside
+        /// <see cref="ListedCount"/> instead of inside it: a blocked listing is still published by the
+        /// source and still counted there; it only stops offering suggestions. The key parsing stays in
+        /// the settings store, which owns the format.
+        /// </summary>
+        public int BlockedCount => _settings.CountBlockedListingsForSource(_source.SourceId);
+
+        /// <summary>
         /// A compact coverage summary for the source row, e.g. "lists 223 · matched 5".
         ///
         /// Empty string when there is nothing to report (never scanned, so 0 listed

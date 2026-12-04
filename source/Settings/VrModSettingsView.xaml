@@ -140,6 +140,15 @@
                     <TextBlock Text="Games with VR mods:" Style="{StaticResource VrText}" VerticalAlignment="Center" />
                     <TextBlock Text="{Binding AcceptedCount, Mode=OneWay}" Style="{StaticResource VrAccent}"
                                Margin="6,0,0,0" VerticalAlignment="Center" />
+                    <!-- Blocked listings, stated apart from the games count because it is a different kind
+                         of number: it counts what the sources stopped offering, not what the library
+                         gained. Muted for the same reason - styled like the games figure it read as a
+                         result the user was being scored on. -->
+                    <TextBlock Text="· blocked:" Style="{StaticResource VrTextMuted}" VerticalAlignment="Center"
+                               Margin="14,0,0,0"
+                               ToolTip="Listings you blocked with 'Block this mod'. They are still listed by their source, but stop offering matches. Unblock them in the review dialog under Filter: Blocked." />
+                    <TextBlock Text="{Binding BlockedCount, Mode=OneWay}" Style="{StaticResource VrTextMuted}"
+                               Margin="6,0,0,0" VerticalAlignment="Center" />
                 </StackPanel>
             </DockPanel>
             <!--
@@ -273,6 +282,17 @@
                                                ToolTip="How many of your games have an accepted match from this source. Pending and rejected matches don't count." />
                                 </DataGridTextColumn.Header>
                             </DataGridTextColumn>
+                            <!-- Blocked: listings from this source the user blocked with "Block this mod".
+                                 They stay inside the Lists count - blocking changes what the plugin offers,
+                                 not what the source publishes - so the two figures sit side by side and the
+                                 difference is the user's doing, not the source's. -->
+                            <DataGridTextColumn Width="60" IsReadOnly="True" Binding="{Binding BlockedCount}"
+                                                ElementStyle="{StaticResource VrGridNumber}">
+                                <DataGridTextColumn.Header>
+                                    <TextBlock Text="Blocked" Style="{StaticResource VrText}"
+                                               ToolTip="Listings from this source that you blocked with 'Block this mod'. They are still listed, but stop offering matches. They disappear from here on their own when the source stops offering them." />
+                                </DataGridTextColumn.Header>
+                            </DataGridTextColumn>
                             <!-- Last run: opens this source's last-run log (scan time, result,
                                  entry count, tags/links applied, error). -->
                             <DataGridTemplateColumn Width="84">
@@ -292,7 +312,7 @@
                             </DataGridTemplateColumn>
                         </DataGrid.Columns>
                     </DataGrid>
-                    <TextBlock Text="Sources enabled for matching. Click a source name to open its website; hover any value to see what it means. The Matched column counts the pairings you have accepted only."
+                    <TextBlock Text="Sources enabled for matching. Click a source name to open its website; hover any value to see what it means. The Matched column counts the pairings you have accepted only. The Blocked column counts the listings you blocked with 'Block this mod'; they remain part of Lists."
                                Style="{StaticResource VrTextMuted}" TextWrapping="Wrap" />
                 </StackPanel>
             </GroupBox>

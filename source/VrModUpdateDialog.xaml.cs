@@ -646,19 +646,8 @@ namespace Playnite.VRMods
         private void SetStatus(string text, bool error)
         {
             StatusText.Text = text;
-            StatusText.Foreground = ThemeBrush(error ? "NegativeRatingBrush" : "TextBrush", error ? Brushes.Red : Brushes.White);
-        }
-
-        /// <summary>
-        /// Resolves a Playnite theme brush by key, falling back when the key is unavailable (no
-        /// application, or a theme that does not define it — as in a unit test with no theme).
-        /// </summary>
-        private static Brush ThemeBrush(string key, Brush fallback)
-        {
-            var app = Application.Current;
-            if (app != null && app.TryFindResource(key) is Brush brush)
-                return brush;
-            return fallback;
+            StatusText.Foreground = ThemeBrushes.Find(
+                error ? "NegativeRatingBrush" : "TextBrush", error ? Brushes.Red : Brushes.Gray);
         }
     }
 }

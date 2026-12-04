@@ -165,7 +165,7 @@ with no first-match-wins category collapse (see the RototRobot fix below).
 | Scan | Method | Trigger | Result surface |
 | --- | --- | --- | --- |
 | **Full scan** | `VrModTagService.RunFullScanAsync` | Scan timer; Playnite startup (`OnApplicationStarted` runs a full library scan at every desktop-mode start, `VrModTagPlugin.cs:304`; the plugin declines fullscreen entirely); the **Full Scan** and **Review VR Mods** buttons, which live on the plugin's own settings page — Playnite shows that page under **Add-ons → Extensions settings** for this plugin; the plugin defines no Playnite `CommandDefinition`s | Timer → a Playnite **notification**. **Full Scan** → tags applied (no dialog). **Review VR Mods** → the **review dialog** built from the source cache (no scan); only a cold cache falls back to a full scan with `reviewAll: true`. |
-| **New-game scan** | `VrModTagService.ScanGamesAsync` (batch; `ScanGameAsync` is the one-game case) | Two paths: `OnLibraryUpdated` → `NotifyLibraryUpdated` (diff against the known-game baseline), **and** the service's own `Database.Games.ItemCollectionChanged` / `ItemUpdated` subscriptions (`VrModTagService.cs:2654-2655`) — the latter is what catches a manually added game, which never raises `OnLibraryUpdated`. Batches are debounced 5 s (`DefaultNewGameDebounceMs`); more than `MaxPerGameScanBatch = 20` games in one batch runs **one full library scan** instead of a per-game scan. | Pending matches are **auto-applied** (tags written now, no dialog) — a game appearing in the library is not a moment to interrupt the user. The decision stays **Pending** (defined below). |
+| **New-game scan** | `VrModTagService.ScanGamesAsync` (batch; `ScanGameAsync` is the one-game case) | Two paths: `OnLibraryUpdated` → `NotifyLibraryUpdated` (diff against the known-game baseline), **and** the service's own `Database.Games.ItemCollectionChanged` / `ItemUpdated` subscriptions (`VrModTagService.cs:2986-2987`) — the latter is what catches a manually added game, which never raises `OnLibraryUpdated`. Batches are debounced 5 s (`DefaultNewGameDebounceMs`); more than `MaxPerGameScanBatch = 20` games in one batch runs **one full library scan** instead of a per-game scan. | Pending matches are **auto-applied** (tags written now, no dialog) — a game appearing in the library is not a moment to interrupt the user. The decision stays **Pending** (defined below). |
 
 > **"Auto-applied", precisely (single-game scan):** the match's **tags** are
 > written to
@@ -228,7 +228,7 @@ the matches, no dialog). The timer runs it with `reviewAll: false`
 > **The auto-scan notification.** The timer scan posts one Playnite
 > notification — per-source failures and stale-removal skips, otherwise the
 > number of
-  > pending matches (`BuildAutoScanMessage`, `VrModTagPlugin.cs:1149`; the
+  > pending matches (`BuildAutoScanMessage`, `VrModTagPlugin.cs:1222`; the
   > dialog title names it a scheduled
 > scan) — and clicking it opens the **review dialog** for that scan's pending matches.
 > When the scan produced no pending matches the click target is `null`: the notification
@@ -377,7 +377,7 @@ the sequel false positives — `hl` must not match "Half-Life 2"):
    has no link for is **not** stuck: name matching still runs below it.
 2. **Exact normalized name** — normalized source name equals normalized
    game name → every game sharing it, i.e. store duplicates, and the
-   lookup stops there (`:1228-1233`). Two normalizers are in play:
+   lookup stops there (`:1239-1254`). Two normalizers are in play:
    `VrModNameMatcher.Normalize` (strip VR suffixes, lowercase, `-`/`_` → space,
    remove `.`, fold accents, collapse runs of spaces, trim, then write a series
    ordinal in digits) and the index-side `VrModTagService.NormalizeForMatchFast`
@@ -407,11 +407,11 @@ the sequel false positives — `hl` must not match "Half-Life 2"):
    (`Tomb Raider: Game of the Year Edition` also sits under `tomb raider`,
    `:654-656`), and every game-driven path carries that key beside
    the name as written — `NameScoreFor` (`:1103-1117`), `ScanGameCore`
-   (`:2331`), `GetVrModEntriesForGame` (`:2986`) and `ComputeTagsForGame`
-   (`:3025`) pass it to `EntryMatchesGame`. Only a tail of known re-release
+   (`:2651`), `GetVrModEntriesForGame` (`:3318`) and `ComputeTagsForGame`
+   (`:3357`) pass it to `EntryMatchesGame`. Only a tail of known re-release
    wording qualifies (`VrModNameMatcher.EditionTailWords` `:841` and
    `StripEditionTail`
-(`VrModNameMatcher.cs:878`), through `VrModTagService.EditionTailVariant`
+(`VrModNameMatcher.cs:945`), through `VrModTagService.EditionTailVariant`
    `VrModTagService.cs:907`): the cut runs back from the last token,
    needs at least one edition
    word, and stops at the first word that is not packaging (`Thief Gold`
@@ -438,12 +438,12 @@ names; `MakeDecisionKey` builds the persistence key (see below).
 The **other direction** — which cached entries could match a given
 game, which is what the review dialog and the reconciliation passes
 ask — does not scan names at all. It queries the catalog index
-(`GetCachedEntriesForGame`, `VrModTagService.cs:4637`) under each
-key the game goes by (`GameKeysForLookup`, `:4630-4636`: the name
+(`GetCachedEntriesForGame`, `VrModTagService.cs:4969`) under each
+key the game goes by (`GameKeysForLookup`, `:4962`: the name
 as written, plus the name without a re-release tail where it has
 one), whose prunes are derivations of the matcher's own: a length
 window derived from the threshold and a letter-overlap upper bound
-(`LetterOverlapUpperBound`, `:4684`), each with a one-character
+(`LetterOverlapUpperBound`, `:5016`), each with a one-character
 margin so float rounding never decides a match, then
 `CanReachSimilarity` (`1 − |Δlength|/maxLen` must reach the
 threshold, `VrModNameMatcher.cs:577-584`).
@@ -493,11 +493,11 @@ Rather than widen the tiers, this is a **second lookup with its
 own verdict and its own rules**, whose output is never applied:
 
 1. **`VrModTokenRun` / `CompareTokenRuns(sourceName, gameName)`**
-   (`VrModTokenRun.cs`, `VrModNameMatcher.cs:974`) classifies a normalized
+   (`VrModTokenRun.cs`, `VrModNameMatcher.cs:1045`) classifies a normalized
    pair as `Unrelated` / `SameProduct` / `NeedsALook` / `DifferentProduct`.
    A *run* is the maximal leading stretch of word tokens that occurs in
    both names. Tokens are plain normalized strings from `TokenizeForMatch`
-   (`:936`) — letters, digits, apostrophes and hyphens survive, so a
+   (`:1007`) — letters, digits, apostrophes and hyphens survive, so a
    trademark glyph stays inside one token (`3™` is a single token). It tokenizes
    `NormalizeWords` — `Normalize` without the ordinal rewrite — because that
    rewrite is a key canonicalization: the tier parses ordinals itself
@@ -505,10 +505,10 @@ own verdict and its own rules**, whose output is never applied:
    leftovers are quoted to a person, so they must be the words the library
    actually has. A token
    counts as an identifier when `ParseRomanNumeral` (`:666`, values 1 to
-   `MaxRomanNumeralValue` = 20 at `:587`) or `IsIdentifierToken` (`:957`)
-   accepts it. A side's leftovers are judged by `PackagingWords` (`:789`) or
+   `MaxRomanNumeralValue` = 20 at `:587`) or `IsIdentifierToken` (`:1028`)
+   accepts it. A side's leftovers are judged by `PackagingWords` (`:856`) or
    an ordinal whose value the other name carries too (the leftover test is
-   `LeftoversAreAgreedWording`, `:1099`, through `IdentifierValueOf`, `:1125`).
+   `LeftoversAreAgreedWording`, `:1166`, through `IdentifierValueOf`, `:1192`).
    - no shared run → `Unrelated`;
    - **carry filter** — after dropping packaging tokens, every leftover on
      a side must be contained in the *other* side's run: a listing whose
@@ -594,7 +594,7 @@ path like any other row, which is the only way a suggestion becomes a match.
   `VrModNameMatcher.MakeDecisionKey` → `"{sourceId}||{identity}||{gameId:D}"`
   (`VrModEntry.cs:488-489`, `VrModNameMatcher.cs:714-718`). In the service
   every read, write and clear of a mapping goes through one funnel,
-  `EntryDecisionKey` (`VrModTagService.cs:2013-2014`). The middle component is
+  `EntryDecisionKey` (`VrModTagService.cs:2333`). The middle component is
   the listing's **identity** (`VrModEntry.DecisionKeyComponent`, computed
   at `VrModEntry.cs:451`, documented at `:418-450`): `steam:<App ID>`,
   else `url:<host><path>`, else the name. So a listing that keeps its
@@ -602,10 +602,10 @@ path like any other row, which is the only way a suggestion becomes a match.
   a name-shaped key only happens when the source names listings; the
   listing's display name is what the review surface shows, never the key.
   Because the key is identity, a rename does not resurrect an answered
-question: `TryRekeyDecision` (`VrModTagSettings.cs:839-889`) moves the
+question: `TryRekeyDecision` (`VrModTagSettings.cs:907`) moves the
 decision, its timestamp and its tag baseline to the new key on the scan
 that first sees the listing, and legacy name-shaped keys are migrated
-  once (`RemoveLegacyNameKeyedDecisions`, `:1046`). Identity changes the
+  once (`RemoveLegacyNameKeyedDecisions`, `:1120`). Identity changes the
   **key**, not how a listing is **found**: an App-ID listing still goes
   through name matching when the library has no Steam link for it (see
   **Matching**). A source that only names listings keeps a name-shaped
@@ -621,14 +621,14 @@ that first sees the listing, and legacy name-shaped keys are migrated
   that decision recorded; only an **Accepted** decision carries this
   baseline), and `DecisionTimestamps` (key → ISO 8601 UTC stamp). All
 three are published copy-on-write on every change (`SetDecisionByKey`
-`VrModTagSettings.cs:707`, `ClearDecisionByKey` `:742`) so a walker
+`VrModTagSettings.cs:775`, `ClearDecisionByKey` `:810`) so a walker
   never sees a half-written map; code that enumerates decisions
-  while a scan may write takes `SnapshotMatchDecisions` (`:614`).
+  while a scan may write takes `SnapshotMatchDecisions` (`:651`).
 - **The stamp** is created on first record of the pair
-  (`EnsureDecisionTimestampUtc`, `VrModTagSettings.cs:1424`) and
+  (`EnsureDecisionTimestampUtc`, `VrModTagSettings.cs:1498`) and
   feeds the dialog's `Saved at` column. Every decision write
 **overwrites** it with the write time (`SetDecisionByKey`,
-`VrModTagSettings.cs:707-734`, stamp written at `:716`), so for
+`VrModTagSettings.cs:775-803`, stamp written at `:784`), so for
   a decided pair it is the last decision time, not the discovery
   time. There is no 5-minute first-seen rule anywhere in the code.
 - **Tag presence** ⟺ an Accepted decision, **or** a Pending match a scan
@@ -651,14 +651,32 @@ three are published copy-on-write on every change (`SetDecisionByKey`
 are `VrModReviewMatchEntry`, **one per mapping** (source, entry,
 game) — a single mod shows once with **all** its categories
 (not one row per category), so a game in several sources
-shows once per source. The model is text-only, not checkboxes:
+shows once per source — plus **one line per blocked listing**
+(`IsBlockRow`), which is not a mapping and names no game.
+The model is text-only, not checkboxes:
 
 - **`Status`** (`Pending`/`Accepted`/`Rejected`) is the single source of truth.
-- **`DisplayStatusText`** is what the user sees: `Saved` / `New` /
-  `Rejected` / `Rejected (new)` / `Pending` — derived from `Status` ×
-  `PersistedDecision` (the decision that was saved when the dialog opened).
+- **`DisplayStatusText`** (`VrModReviewMatchEntry.cs:571`) is what the user
+  sees, derived from `Status` × `PersistedDecision` (the decision that was
+  saved when the dialog opened) × `IsSuggestion` × `IsBlockRow`:
+  `Saved` / `New` (accepted), `Rejected` / `Rejected (new)`,
+  `Pending` / `Suggested`, and on a listing's own line
+  `Blocked` / `Blocked (new)` / `Unblocked`. `New` and `(new)` mean the same
+  thing — decided this session, so still the user's to cancel — and
+  `Suggested` is spelled out rather than folded into `Pending` because a
+  Pending row is a fit the rules are confident about while a Suggested row
+  is a pairing they will not call a fit at all.
 - **`IsUnsaved`** (italic styling) = a decided row
   whose `Status` differs from `PersistedDecision`.
+- **Three block members, and they mean different things.** `IsBlockRow`
+  marks the listing's own line. `ListingIsBlocked` is a fact about the
+  listing and is what makes the **Status** filter answer `Blocked` with the
+  listing's line *and* its surviving pairings. `BlockState` means only
+  "this row carries a block change to the next Save" — so blocking from a
+  pairing row marks that row **and** creates the listing's line at once,
+  which keeps the grid reading the same before Save as after it. Nothing
+  about presentation may key on `BlockState`: a pairing row keeps its own
+  state and its own look, because one status cell can speak one fact.
 - **Double-click** cycles `Pending → Accepted → Rejected → Pending`
   (row-level, not cell-level).
 - **Save** applies every row: Accepted → add tags, Rejected → remove
@@ -666,8 +684,16 @@ shows once per source. The model is text-only, not checkboxes:
   button) opens a dialog that clears every decision so all matches are
   re-reviewed; it can also remove the tags that were already applied.
 - A filter box (Playnite-style, with a clear button)
-  filters by game name; the **Columns…** menu shows/hides
-  columns; a column is reordered by dragging its header.
+  filters by text; a **time** combo filters by when the decision was saved
+  (All times / Last hour / Last day / Last week / Last month);
+  **Status** is a ticking filter over the states; **Changed only** is a
+  discrete toggle. The grid sorts on `RowStatus` + `StatusSortRank`, which
+  is why setting `Status` raises change notifications for both: a row whose
+  state moved has to leave or enter the filter *and* move in the grid.
+  Blocked lines take part in whichever sort is chosen and are grouped only
+  by **Status**, where they rank last. The **Columns…** menu shows/hides
+  columns (**Saved at** is the one hidden by default); a column is
+  reordered by dragging its header.
 - **Changed tags**: an accepted match whose source tags changed since
   the last accept is flagged three ways — a **Changed** column shows the
   added/removed tags (e.g. `+ VRMod 6DOF`), the **Tags** cell goes italic
@@ -678,14 +704,16 @@ shows once per source. The model is text-only, not checkboxes:
 
 ```mermaid
 flowchart TD
-    A[Open with matches] --> B[Rows deduped per mapping (source, entry, game)]
+    A[Open with matches] --> B[Rows deduped per mapping (source, entry, game) + one line per blocked listing]
     B --> C[Render: text status, Saved at, Columns menu]
     C --> D{User double-clicks a row?}
     D -->|cycle Pending/Accepted/Rejected| E[Update Status, IsUnsaved]
     E --> D
+    D -->|Block / Unblock in the row menu| I[BlockState on the selected rows + the listing's own line added or lifted]
+    I --> D
     D -->|Save| F[Apply every row: Accepted add / Rejected remove / Pending clear]
-    F --> G[Commit decisions + tags]
-    D -->|Reset all decisions| H[All rows Pending; optionally also remove tags]
+    F --> G[Commit decisions + block entries]
+    D -->|Reset all decisions| H[All rows Pending; blocks cleared; optionally also remove tags]
 ```
 
 ---
@@ -968,7 +996,7 @@ obvious from the code and that have caused bugs before.
     267** ` by ` headings and drops **17 correct pairings while adding none**,
     and the collision it exists to prevent — two different products collapsing
     onto one key — occurred **0 times** across all 2 520 names. Not copied.
-  - **`mod` added to `PackagingWords`** (`VrModNameMatcher.cs:789` — the
+  - **`mod` added to `PackagingWords`** (`VrModNameMatcher.cs:856` — the
     set that lets a leftover word count as agreed wording rather than a
     second title). Measured the same day: the seven words the re-release tail
     strips (`edition`, `editions`, `goty`, `complete`, `gold`, `vanilla`,
@@ -1026,10 +1054,10 @@ obvious from the code and that have caused bugs before.
   `MakeDecisionKey(sourceId, listingIdentity, gameId)` embeds the
   listing's App ID, else its page URL, and only a name when the
   source names listings (`DecisionKeyComponent`, `VrModEntry.cs:451`,
-  funnelled through `EntryDecisionKey`, `VrModTagService.cs:2013-2014`)
+  funnelled through `EntryDecisionKey`, `VrModTagService.cs:2333`)
   plus the Playnite game's stable Id. So a source renaming a listing
 does **not** resurrect an answered question: `TryRekeyDecision`
-(`VrModTagSettings.cs:839-889`) moves the decision, its timestamp
+(`VrModTagSettings.cs:907`) moves the decision, its timestamp
   and its tag baseline to the new key on the scan that first sees the
   listing. A source that only names listings keeps a name-shaped key
   **on purpose** — with no identity to key on, a rename *is* a new
@@ -1044,8 +1072,13 @@ does **not** resurrect an answered question: `TryRekeyDecision`
   the `DataGrid` (row). Rows are **one per mapping** — (source, listing
   identity, game Id) — and **category is in no key anywhere**: an entry
   with three categories is one row and one decision (`MakeReviewMatch`,
-  `VrModTagService.cs:2090`). Store duplicates (same name, different
-  Id) stay separate rows. `Status` is the single source of truth;
+  `VrModTagService.cs:2410`). The one row that is not a mapping is a
+  **blocked listing's own line** (`IsBlockRow`): a block is a fact about a
+  listing, not about a pairing, and a status cell can speak one fact — so
+  the block gets a line, and the listing's pairing rows keep their own
+  lines and their own states, which is why blocking from a `Suggested` row
+  leaves that row reading `Suggested`. Store duplicates (same name,
+  different Id) stay separate rows. `Status` is the single source of truth;
   `PersistedDecision`/`SavedAtUtc` are set once at construction.
 - **The settings ViewModel is not in its own file.** `VrModSettingsViewModel`
   lives in `source/VrModTagSettings.cs` alongside the `VrModTagSettings`
@@ -1065,17 +1098,37 @@ does **not** resurrect an answered question: `TryRekeyDecision`
   run single-threaded STA and must call `Application.Shutdown()`
   in a finally; `InternalsVisibleTo("Playnite.VRMods.Tests")`
   is declared so tests can reach `internal` members.
-- **Theming is `DynamicResource`, with two deliberate exceptions.**
-  Every themeable visual property in the settings view and the review
-  dialog resolves from the active Playnite theme, so the UI follows the
-  user's theme automatically. Two places hardcode colour on purpose:
-  `MatchDecisionToBrushConverter` (`VrModReviewDialog.xaml.cs:2079`) paints
-  **Accepted green / Rejected orange-red / Pending grey** from `Colors.*`,
-  because the three decision states have to stay distinguishable in any
-  theme; and `ErrorToBrushConverter` (`ErrorToBrushConverter.cs:46-65`)
-  resolves the source-status dots from theme keys (`PositiveRatingBrush`
-  / `MixedRatingBrush` / `NegativeRatingBrush` / `TextBrushDarker`) with
-  hardcoded `Brushes.*` **fallbacks** for a theme that lacks the key.
+- **All colour comes from the active theme.** Every themeable visual
+  property in the settings view and the review dialog resolves through
+  `{DynamicResource}` — 96 references across the five XAML files, and not
+  one static colour binding in the plugin. The places that colour a value
+  XAML cannot express (the source-status dots, the review grid's status
+  word, the source-log and update dialogs' status lines) go through
+  `ThemeBrushes.Find` (`source/ThemeBrushes.cs:39`), which resolves the key
+  per call and takes a literal brush only for the case where the theme has
+  nothing to say: no application at all (a unit test) or a theme that omits
+  that key. Those sites are `ErrorToBrushConverter`
+  (`ErrorToBrushConverter.cs:25`) and `VrModReviewRowStatusToBrushConverter.BrushFor`
+  in `VrModReviewDialog.xaml.cs` — cited by name, because a citation checker
+  resolves no member inside a XAML code-behind, so a line there would drift
+  unseen — plus the two dialogs. The keys are
+  Playnite's own — `PositiveRatingBrush`, `NegativeRatingBrush`,
+  `MixedRatingBrush`, `TextBrush` / `TextBrushDarker` — so a colour used
+  here means the same thing it means in the rest of the app, which is the
+  reason they were chosen over a private palette. A literal `Brushes.Gray`
+  is not a harmless default: the dark theme writes near-white text, so a
+  grey picked to read as "muted" against it lands as unreadable beige on a
+  light theme's white, and only the user knows which theme is running.
+  One limit, stated precisely: a `DynamicResource` repaints when the theme
+  changes, a converter's binding does not — so a converted value catches up
+  on the next refresh of its data (scrolling recycles grid rows, the
+  settings line updates on the next scan, the dialogs on reopen). The
+  plugin subscribes to nothing for this, because the SDK exposes no
+  theme-change event; there is no `ApplicationEvents` member for it and
+  `IPlayniteSettingsAPI` only reports the theme's name (`DesktopTheme`,
+  `FullscreenTheme`). An earlier round of this document excused hardcoded
+  decision colours as a "deliberate exception"; that converter is gone and
+  no exception is left.
 - **Defensive HTTP limits** (see Constraints): 16 MB per response,
   30 s timeout, 500 ms politeness delay between network sources, TLS
   left to Playnite's process-wide setting (the plugin never assigns
@@ -1322,7 +1375,7 @@ private void RemoveStaleTags(HashSet<Guid> currentMatches);
   this plugin): clears decisions, removes all `VRMod*` tags and
   source links, and deletes the `VRMod*` tag definitions. The
   **settings file is deleted by the plugin**, in the statement right
-  after (`DeletePluginSettingsFile()`, `VrModTagPlugin.cs:1527`) —
+  after (`DeletePluginSettingsFile()`, `VrModTagPlugin.cs:407`) —
   the service never touches it. See **Uninstall cleanup** above.
 
 ### Plugin — `VrModTagPlugin`
@@ -1375,7 +1428,7 @@ private void RunScheduledScan();                         // timer tick
   interactive install flow — but it is **not** the only add-game path:
   a game added through "Add game → Manually…" never raises it, and the
   service's own `Database.Games.ItemCollectionChanged` / `ItemUpdated`
-  subscriptions (`VrModTagService.cs:2654-2655`) are what catch those.
+  subscriptions (`VrModTagService.cs:2986-2987`) are what catch those.
 - The timer tick (`RunScheduledScan`) runs a background auto-scan
   (no progress window, notification only). The **Review VR Mods**
   button runs `RunReviewFromCache`: the review dialog opens straight
@@ -1559,8 +1612,8 @@ public class VrModTagSettings
 }
 ```
 
-Every accessor is `*ByKey` — from `GetDecisionByKey` (`VrModTagSettings.cs:699`)
-to `ClearDecisionsByKey` (`:828`). Callers build the key with
+Every accessor is `*ByKey` — from `GetDecisionByKey` (`VrModTagSettings.cs:746`)
+to `ClearDecisionsByKey` (`:875`). Callers build the key with
 `VrModNameMatcher.MakeDecisionKey(sourceId, listingIdentity, gameId)` and pass it
 in. There is no
 `(sourceId, sourceGame, gameId)` overload, no `DecisionEntry` type, and no
@@ -1736,11 +1789,11 @@ a `ScrollViewer` wrapping a `StackPanel MaxWidth="980"`.
   the per-host politeness pause, the new-game debounce and batch
   size (`DefaultNewGameDebounceMs` `:224` 5 s, `MaxPerGameScanBatch` `:238` 20),
   and the Playnite notification an automatic scan leaves
-  behind (`ShowAutoScanNotification`, `VrModTagPlugin.cs:1049`).
+  behind (`ShowAutoScanNotification`, `VrModTagPlugin.cs:1122`).
 - **Per-source status.** `SourceStatuses` is a
   `Dictionary<string, SourceStatus>` keyed by the lowercased source Id
-(`VrModTagSettings.cs:379`, keyed at `VrModTagService.cs:574`);
-`SourceStatus` (`VrModTagSettings.cs:1486`) carries `LastScanTime`,
+(`VrModTagSettings.cs:400`, keyed at `VrModTagService.cs:574`);
+`SourceStatus` (`VrModTagSettings.cs:1677`) carries `LastScanTime`,
   `LastResult`, `LastEntryCount`, `LastError`, `LastChangeId`, `LastTagCount`
   / `LastTagCountApplied`, `LastLinkCount` / `LastLinkCountApplied`,
   `LastRunLog`. The whole record is `[DontSerialize]`: it lives
