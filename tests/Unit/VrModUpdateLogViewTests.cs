@@ -1,4 +1,5 @@
 using System;
+using System.IO;
 using System.Text;
 using System.Threading;
 using System.Windows;
@@ -124,6 +125,57 @@ namespace Playnite.VRMods.Tests.Unit
                 "zero takes the plural in English; and the empty log has its own message anyway");
             Assert.That(VrModUpdateLogView.EntryWord(2), Is.EqualTo("entries"));
             Assert.That(VrModUpdateLogView.EntryWord(17), Is.EqualTo("entries"));
+        }
+
+        [Test, Apartment(ApartmentState.STA)]
+        public void DeleteLog_LeavesTheSameBodyAnOpenedEmptyLogShows_NotABlankBox()
+        {
+            // The promise is that one screen state - "this log holds nothing" - is presented one way.
+            // Deleting used to set the body to "", so the user who cleared the log stared at an empty
+            // box that said nothing about why, while the same box opened on an unwritten log explained
+            // itself. The two routes are compared to each other rather than to the sentence, so
+            // rewording the message cannot silently re-open the hole.
+            var dir = Path.Combine(Path.GetTempPath(), "vrmod-updatelog-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(dir);
+            try
+            {
+                var neverWritten = Path.Combine(dir, "never-written.log");
+                File.WriteAllText(neverWritten, "");
+                var openedBody = new VrModUpdateLogView(neverWritten).LogText.Text;
+                Assert.That(openedBody, Is.Not.Empty, "the route being compared against must say something");
+
+                var path = Path.Combine(dir, "update.log");
+                File.WriteAllText(path,
+                    "2026-12-04 10:00:00|INFO|update check: 1.7.0 is the newest of 13 published release(s)\r\n"
+                    + "2026-12-04 10:00:01|INFO|nothing to fetch\r\n");
+                var view = new VrModUpdateLogView(path);
+                Assert.That(view.LogText.Text, Is.Not.Empty, "the log held entries before any delete");
+
+                var asked = 0;
+                Assert.That(view.DeleteLog(held => { asked = held; return false; }), Is.False,
+                    "a refused delete empties nothing");
+                Assert.That(asked, Is.EqualTo(2), "he is told how many entries are about to go");
+                Assert.That(view.LogText.Text, Is.Not.Empty, "refused: the entries are still on screen");
+
+                Assert.That(view.DeleteLog(_ => true), Is.True, "the confirmed delete");
+                Assert.That(view.LogText.Text, Is.Not.Empty,
+                    "the body is not a blank box - which is the defect this pins shut");
+                Assert.That(view.LogText.Text, Is.EqualTo(openedBody),
+                    "both routes to an empty log present it with the same words");
+                Assert.That(view.StatusText.Text, Is.EqualTo("Log deleted."),
+                    "the status line still names the action that got him here");
+                Assert.That(new[] { view.CopyButton.IsEnabled, view.OpenButton.IsEnabled, view.DeleteButton.IsEnabled },
+                    Is.All.False, "nothing left to copy, open or delete");
+
+                Assert.That(view.DeleteLog(_ => true), Is.False, "a second delete finds nothing to do");
+                Assert.That(view.StatusText.Text, Is.EqualTo("The log is already empty."));
+                Assert.That(File.Exists(path), Is.False,
+                    "emptying the log removes the file - that is what Clear does, and the view agrees");
+            }
+            finally
+            {
+                Directory.Delete(dir, true);
+            }
         }
     }
 }
