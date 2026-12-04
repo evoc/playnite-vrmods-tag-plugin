@@ -80,7 +80,12 @@ namespace Playnite.VRMods
             if (string.IsNullOrEmpty(extensionsDataPath))
                 throw new ArgumentException("No extensions data folder to put the log in.", nameof(extensionsDataPath));
 
-            return System.IO.Path.Combine(extensionsDataPath, pluginId.ToString("D"), FileName);
+            // GetFullPath on top of Combine, not decoration: a host that hands over its data folder with
+            // a "/" in it (one install showed "...\<id>/update.log" in the log window's header) would
+            // otherwise pass that mixed path straight through to the file, to the display, and to every
+            // message that quotes it. One Windows path out, whatever came in.
+            return System.IO.Path.GetFullPath(
+                System.IO.Path.Combine(extensionsDataPath, pluginId.ToString("D"), FileName));
         }
 
         /// <summary>
