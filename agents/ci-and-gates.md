@@ -15,7 +15,8 @@ because it pushes the version tag it creates:
   order the steps run: locked restore -> Conventional-Commits gate ->
   `dotnet format whitespace|style --verify-no-changes` gate
   (`--verify-changes` is not a flag in SDK 8; `--verify-no-changes` is the
-  real one) -> vulnerable-package gate -> code-analysis gate -> test gate.
+  real one) -> line-ending gate -> vulnerable-package gate -> code-analysis
+  gate -> test gate.
   The two build-running gates pass `-p:DisableGitVersionTask=true`: an
   assembly version stamp has no place in a review, and on the PR merge ref
   (shallow, no tags, branch name `pull/N/merge`) GitVersion 6.8.2 calls
@@ -78,6 +79,26 @@ graph is not a pass. The Conventional-Commits gate is inline pwsh in `ci.yml`:
 header shape `<type>(scope)!: message`, the type list printed by the step on
 failure. Nothing here checks your commit messages before you push, and a wrong
 type is not a style slip - the type decides the released version.
+
+One property this repo does check is line endings, and it checks the weak
+form: a file must not mix CRLF and LF inside itself. `.editorconfig`
+declares `end_of_line = lf`, and that is not a taste call:
+`dotnet format whitespace` re-emits the break at every wrapped
+continuation with the **host** line ending, and CI runs on
+`windows-latest`, so an undeclared value silently demands CRLF at those
+sites - measured as `WHITESPACE ... Replace N characters with \r\n`
+errors, raised at the wrapped continuations of files that are otherwise pure
+LF. Making LF representable meant
+converting the three CRLF-stored test files (2 745 lines, their own
+commit); tool-written files (`.sln`, `packages.lock.json`, `global.json`,
+the HTML parser snapshots) keep CRLF because the formatter never reads
+them. Mixed endings were not cosmetic either:
+`source/VrModTagPlugin.cs` carried 12 CRLF lines among 2 106 LF, so an
+ordinary edit reported those 12 as changes and its diff had to be split
+by hand. The gate walks `git ls-files`, skips binaries by a NUL probe (so
+a new file type cannot slip past it), and names every offender with its
+counts. Local equivalent, same measurement:
+`git ls-files --eol | Select-String mixed`.
 
 Neither workflow uses `fetch-depth: 0` (checkout documents that as all
 history for all branches and tags, and on a `pull_request` event the
