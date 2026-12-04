@@ -1,5 +1,6 @@
 using System;
 using System.Windows;
+using System.Windows.Data;
 using System.Windows.Media;
 using NUnit.Framework;
 using Playnite.VRMods;
@@ -191,10 +192,38 @@ namespace PlayniteVRMods.Tests.Unit
     }
 
     /// <summary>
+    /// His theme, as measured 2026-12-04 from the pixels of his running Playnite rather than from a theme
+    /// file: the selection highlight is #55CDFF (GlyphColor), the theme's own selected-cell ink is
+    /// #000000 (TextBrushDark), its body text is #E6EFF4 (TextBrush), and the accent an unselected name
+    /// wears is #43AED9 (GlyphBrush). These are pinned because every decision guarded here is arithmetic
+    /// on exactly these numbers - a test built from invented colours would stay green while his real rows
+    /// stayed unreadable.
+    /// </summary>
+    internal static class LiveTheme
+    {
+        internal static readonly Color Highlight = Color.FromRgb(0x55, 0xcd, 0xff);
+        internal static readonly SolidColorBrush OnAccent = new SolidColorBrush(Color.FromRgb(0x00, 0x00, 0x00));
+        internal static readonly SolidColorBrush OnBackground = new SolidColorBrush(Color.FromRgb(0xe6, 0xef, 0xf4));
+        internal static readonly SolidColorBrush Accent = new SolidColorBrush(Color.FromRgb(0x43, 0xae, 0xd9));
+
+        /// <summary>The theme as his install answers it: every key the selection ink asks for.</summary>
+        internal static object? Lookup(string key) => key switch
+        {
+            SelectionInk.HighlightColorKey => Highlight,
+            SelectionInk.OnAccentKey => OnAccent,
+            SelectionInk.OnBackgroundKey => OnBackground,
+            SelectedRowForegroundConverter.LinkKey => Accent,
+            _ => null,
+        };
+    }
+
+    /// <summary>
     /// The source name in the settings grid is a link, and a link colours itself from its own style
     /// instead of inheriting the row's - so selecting the row painted a blue name on a blue highlight and
-    /// the name disappeared. It follows the row's selection state now. (Seen live on 2026-12-04: the one
-    /// row being pointed at was the one row that could not be read.)
+    /// the name disappeared. (Seen live on 2026-12-04: the one row being pointed at was the one row that
+    /// could not be read.) It follows the row's selection state now, and takes the ink the theme itself
+    /// puts a selected cell in - which is not the colour the first fix reached for, and does not stay
+    /// fixed to it either: see SelectionInkTests for why the choice is made by contrast.
     /// </summary>
     [TestFixture]
     public class SelectedRowForegroundConverterTests
@@ -207,9 +236,9 @@ namespace PlayniteVRMods.Tests.Unit
                 "the link looks exactly as it did before for every row he is not selecting");
 
         [Test]
-        public void ASelectedRowUsesTheTextColour()
-            => Assert.That(_converter.Convert(true, null, null, null), Is.EqualTo(Brushes.White),
-                "on the highlight the name takes the colour the row's other readable cells use");
+        public void ASelectedRowInNoThemeAtAll_TakesTheDarkInk()
+            => Assert.That(_converter.Convert(true, null, null, null), Is.EqualTo(Brushes.Black),
+                "Playnite's own DataGridCell trigger reaches for its dark ink on selection, so the fallback does too");
 
         [TestCase(null)]
         [TestCase("true")]
@@ -218,22 +247,24 @@ namespace PlayniteVRMods.Tests.Unit
             => Assert.That(_converter.Convert(value, null, null, null), Is.EqualTo(Brushes.Cyan));
 
         [Test]
-        public void AThemedBrush_WinsOverTheFallback()
-        {
-            // Playnite-ish values, neither of them a named WPF brush, so passing by coincidence is
-            // impossible: this pins that the theme's accent and the theme's text colour are the two
-            // answers, and which is which.
-            var accent = new SolidColorBrush(Color.FromRgb(0x00, 0xb4, 0xe6));
-            var onHighlight = new SolidColorBrush(Color.FromRgb(0xf5, 0xf5, 0xf5));
-            Func<string, object?> lookup = key => key switch
-            {
-                SelectedRowForegroundConverter.LinkKey => accent,
-                SelectedRowForegroundConverter.SelectedKey => onHighlight,
-                _ => null,
-            };
+        public void ASelectedName_OnHisTheme_WearsTheInkTheThemePicksForASelectedCell()
+            => Assert.That(SelectedRowForegroundConverter.BrushFor(true, LiveTheme.Lookup),
+                Is.SameAs(LiveTheme.OnAccent));
 
-            Assert.That(SelectedRowForegroundConverter.BrushFor(false, lookup), Is.EqualTo(accent));
-            Assert.That(SelectedRowForegroundConverter.BrushFor(true, lookup), Is.EqualTo(onHighlight));
+        [Test]
+        public void TheNameIsNotLeftWithTheColourThatStartedThis()
+        {
+            // The first fix sent the name to the theme's TextBrush. On his highlight that measured 1.6:1 -
+            // still unreadable, because a light accent has no room in it for a pale ink. So what is pinned
+            // here is the arithmetic, not a colour name: the answer must beat that by a wide margin.
+            var chosen = (SolidColorBrush)SelectedRowForegroundConverter.BrushFor(true, LiveTheme.Lookup);
+            var paleOnHighlight = SelectionInk.ContrastRatio(LiveTheme.OnBackground.Color, LiveTheme.Highlight);
+
+            Assert.That(paleOnHighlight, Is.LessThan(2.0),
+                "the accent is light: no pale ink clears it, which is the whole reason this exists");
+            Assert.That(SelectionInk.ContrastRatio(chosen.Color, LiveTheme.Highlight),
+                Is.GreaterThan(paleOnHighlight * 5),
+                "the ink actually chosen has to be a different order of readable, not a nudge");
         }
 
         [Test]
@@ -245,12 +276,157 @@ namespace PlayniteVRMods.Tests.Unit
                 : (object?)null;
 
             Assert.That(SelectedRowForegroundConverter.BrushFor(false, lookup), Is.EqualTo(accent));
-            Assert.That(SelectedRowForegroundConverter.BrushFor(true, lookup), Is.EqualTo(Brushes.White),
+            Assert.That(SelectedRowForegroundConverter.BrushFor(true, lookup), Is.EqualTo(Brushes.Black),
                 "a silent theme may not leave a name matching its own highlight");
         }
 
         [Test]
         public void ConvertBack_Throws()
             => Assert.That(() => _converter.ConvertBack(null, null, null, null), Throws.TypeOf<NotImplementedException>());
+    }
+
+    /// <summary>
+    /// The ink for text sitting on Playnite's selection highlight. Playnite already decides this once -
+    /// its DataGridCell answers IsSelected with TextBrushDark - so the interesting cases are the ones
+    /// where trusting that key by its name would reproduce the original bug instead of fixing it.
+    /// </summary>
+    [TestFixture]
+    public class SelectionInkTests
+    {
+        /// <summary>
+        /// The single colour a returned brush paints with. Every assertion here is about the colour he
+        /// sees, so the tests go through it; a brush that is not flat fails the test rather than passing
+        /// on a technicality.
+        /// </summary>
+        private static Color Seen(Brush brush) => ((SolidColorBrush)brush).Color;
+        [Test]
+        public void ALightHighlight_TakesTheThemesSelectedCellInk()
+        {
+            var ink = SelectionInk.ForHighlight(LiveTheme.Lookup);
+
+            Assert.That(ink, Is.SameAs(LiveTheme.OnAccent));
+            Assert.That(SelectionInk.ContrastRatio(Seen(ink), LiveTheme.Highlight), Is.GreaterThan(10.0),
+                "the pair the theme ships for a selected cell is the pair that reads on it");
+        }
+
+        [Test]
+        public void AThemeWhoseHighlightIsDark_TakesItsNormalTextInkInstead()
+        {
+            // The same bug, inverted, prevented: TextBrushDark only means "the ink for a filled cell" for
+            // as long as the fill is a light colour. On a navy accent, asking for it by name paints navy
+            // on navy - so the key is read for its value and the highlight decides.
+            var navy = Color.FromRgb(0x12, 0x28, 0x3a);
+            Func<string, object?> lookup = key => key switch
+            {
+                SelectionInk.HighlightColorKey => navy,
+                SelectionInk.OnAccentKey => LiveTheme.OnAccent,
+                SelectionInk.OnBackgroundKey => LiveTheme.OnBackground,
+                _ => null,
+            };
+
+            var ink = SelectionInk.ForHighlight(lookup);
+
+            Assert.That(ink, Is.SameAs(LiveTheme.OnBackground));
+            Assert.That(SelectionInk.ContrastRatio(Seen(ink), navy), Is.GreaterThan(10.0));
+        }
+
+        [Test]
+        public void AThemeSpellingItsHighlightAsABrush_IsStillAnswered()
+        {
+            Func<string, object?> lookup = key => key switch
+            {
+                SelectionInk.HighlightBrushKey => new SolidColorBrush(LiveTheme.Highlight),
+                SelectionInk.OnAccentKey => LiveTheme.OnAccent,
+                SelectionInk.OnBackgroundKey => LiveTheme.OnBackground,
+                _ => null,
+            };
+
+            Assert.That(SelectionInk.ForHighlight(lookup), Is.SameAs(LiveTheme.OnAccent));
+        }
+
+        [Test]
+        public void NoThemeAtAll_AnswerWithThePlainsDarkInk()
+            => Assert.That(SelectionInk.ForHighlight(_ => null), Is.EqualTo(Brushes.Black));
+
+        [Test]
+        public void ABrushWithoutOneColour_IsLeftAsTheThemePutIt()
+        {
+            // Contrast is arithmetic on a colour, and a gradient has no single one. Nothing can be judged,
+            // so the theme's own selection ink has to stand - and must not throw on the way.
+            Func<string, object?> lookup = key => key switch
+            {
+                SelectionInk.HighlightColorKey => LiveTheme.Highlight,
+                SelectionInk.OnAccentKey => new LinearGradientBrush(Color.FromRgb(0, 0, 0), Color.FromRgb(0xff, 0xff, 0xff), 0),
+                _ => null,
+            };
+
+            Assert.That(SelectionInk.ForHighlight(lookup), Is.TypeOf<LinearGradientBrush>());
+        }
+
+        [Test]
+        public void TheContrastArithmetic_IsWcagsOwn()
+        {
+            Assert.That(SelectionInk.ContrastRatio(Colors.White, Colors.Black), Is.EqualTo(21.0).Within(0.01));
+            Assert.That(SelectionInk.ContrastRatio(LiveTheme.Highlight, LiveTheme.Highlight), Is.EqualTo(1.0).Within(0.001));
+
+            // The two measurements the whole change rests on, pinned so no refactor moves them quietly:
+            // #E6EFF4 (the theme's own text colour) on his highlight, and black on his highlight.
+            Assert.That(SelectionInk.ContrastRatio(LiveTheme.OnBackground.Color, LiveTheme.Highlight),
+                Is.EqualTo(1.56).Within(0.02));
+            Assert.That(SelectionInk.ContrastRatio(Colors.Black, LiveTheme.Highlight),
+                Is.EqualTo(11.56).Within(0.02));
+        }
+    }
+
+    /// <summary>
+    /// The status word in the Last scan column - the cell invisible twice over. Its column carries its
+    /// own CellStyle, and an explicit Style replaces the theme's implicit one rather than adding to it, so
+    /// the theme's selected-cell trigger never reaches this cell; and its colour is set by hand, to say
+    /// error / no-data / healthy. Measured on his highlight, the no-data yellow sat at 1.1:1 - less than
+    /// the bug that started all this. The dot beside the word keeps its colour, and needs no ink to be
+    /// seen, so the row still says which state it is in.
+    /// </summary>
+    [TestFixture]
+    public class ErrorToBrushConverterSelectionTests
+    {
+        private readonly ErrorToBrushConverter _converter = new ErrorToBrushConverter();
+
+        [Test]
+        public void AnUnselectedRowKeepsItsStatusColour()
+            => Assert.That(((IMultiValueConverter)_converter).Convert(new object[] { "No data: 0 entries", false }, null, null, null),
+                Is.EqualTo(Brushes.Orange));
+
+        [Test]
+        public void ASelectedRowSendsTheWordToTheInkThatReads()
+            => Assert.That(((IMultiValueConverter)_converter).Convert(new object[] { "No data: 0 entries", true }, null, null, null),
+                Is.EqualTo(Brushes.Black));
+
+        [Test]
+        public void ARowStillBeingBuilt_IsNotTreatedAsAFault()
+        {
+            // MultiBinding hands over UnsetValue while a row is constructed. Reading that as a status
+            // word, or throwing, would put a line in Playnite's log for every row it draws.
+            var brush = ((IMultiValueConverter)_converter).Convert(
+                new object[] { DependencyProperty.UnsetValue, DependencyProperty.UnsetValue }, null, null, null);
+
+            Assert.That(brush, Is.EqualTo(Brushes.Gray));
+        }
+
+        [Test]
+        public void TheDot_BindsTheSingleValueForm_AndKeepsTheStatusColour()
+            => Assert.That(_converter.Convert("Error: fetch failed", null, null, null), Is.EqualTo(Brushes.Red),
+                "the dot is the small end of the same converter and must stay the status colour");
+
+        [Test]
+        public void StatusColours_ComeFromTheThemeWhenTheThemeHasThem()
+        {
+            var attention = new SolidColorBrush(Color.FromRgb(0xff, 0xd5, 0x4f));
+            Func<string, object?> lookup = key => key == "MixedRatingBrush" ? attention : (object?)null;
+
+            Assert.That(ErrorToBrushConverter.BrushFor("No data: 0 entries", false, lookup), Is.EqualTo(attention));
+            Assert.That(ErrorToBrushConverter.BrushFor("No data: 0 entries", true, lookup),
+                Is.EqualTo(SelectionInk.ForHighlight(lookup)),
+                "selected: the ink that reads replaces the status colour, whatever the status was");
+        }
     }
 }

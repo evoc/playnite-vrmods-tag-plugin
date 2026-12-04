@@ -257,11 +257,26 @@
                                             <Border Style="{StaticResource VrStatusDot}"
                                                     Background="{Binding StatusText, Converter={StaticResource ErrorToBrush}}"
                                                     Margin="0,0,8,0" />
+                                            <!-- The word, unlike the dot, follows the row's selection. This column
+                                                 carries its own CellStyle, and an explicit Style replaces the theme's
+                                                 implicit one rather than adding to it - so this cell never receives the
+                                                 theme's IsSelected trigger that hands a selected cell its readable ink.
+                                                 It also sets its own colour, to say error / no-data / healthy. On the
+                                                 accent both stop working at once: yellow on the theme's cyan highlight
+                                                 measures 1.1:1, less than the bug this replaced. So the word becomes
+                                                 readable and the dot, which needs no ink to be seen, keeps the status
+                                                 colour for the whole row. -->
                                             <TextBlock Text="{Binding StatusShort}"
                                                    FontFamily="{DynamicResource FontFamily}"
                                                    FontSize="{DynamicResource FontSizeSmall}"
-                                                   Foreground="{Binding StatusText, Converter={StaticResource ErrorToBrush}}"
-                                                   VerticalAlignment="Center" />
+                                                   VerticalAlignment="Center">
+                                                <TextBlock.Foreground>
+                                                    <MultiBinding Converter="{StaticResource ErrorToBrush}">
+                                                        <Binding Path="StatusText" />
+                                                        <Binding Path="IsSelected" RelativeSource="{RelativeSource AncestorType=DataGridRow}" />
+                                                    </MultiBinding>
+                                                </TextBlock.Foreground>
+                                            </TextBlock>
                                         </StackPanel>
                                     </DataTemplate>
                                 </DataGridTemplateColumn.CellTemplate>
