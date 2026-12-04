@@ -220,6 +220,60 @@ jobs:
           dotnet format whitespace --verify-no-changes --no-restore
           dotnet format style --verify-no-changes --no-restore
 
+      - name: "Line endings (gate)"
+        # The repo declares end_of_line = lf (.editorconfig says why: the
+        # format gate re-emits wrapped continuations with the host EOL, so
+        # undeclared means CRLF on windows-latest). What a declaration cannot
+        # do is stop a single file carrying both, and that is what this checks.
+        # Not cosmetic: an edit to source/VrModTagPlugin.cs surfaced 12 CRLF
+        # lines nobody had touched, and its diff had to be split by hand to
+        # keep them out of the commit (`git ls-files --eol` called that file
+        # i/mixed). Tool-generated files - .sln, packages.lock.json, the HTML
+        # snapshots - keep CRLF; they just may not mix.
+        shell: pwsh
+        run: |
+          # $PWD, never [Environment]::CurrentDirectory: .NET keeps the process
+          # working directory and PowerShell does not update it, so a relative
+          # path here resolves outside the checkout and the scan reads nothing.
+          $mixed = @()
+          foreach ($f in @(git ls-files)) {
+            $path = Join-Path $PWD $f
+            if (-not (Test-Path -LiteralPath $path)) {
+              throw "git ls-files names $f, which is not on disk"
+            }
+            $b = [IO.File]::ReadAllBytes($path)
+            $probe = [Math]::Min(8192, $b.Length)
+            $binary = $false
+            for ($i = 0; $i -lt $probe; $i++) {
+              if ($b[$i] -eq 0) { $binary = $true; break }
+            }
+            if ($binary) { continue }
+            $lf = 0
+            $crlf = 0
+            for ($i = 0; $i -lt $b.Length; $i++) {
+              if ($b[$i] -eq 10) {
+                $lf++
+                if ($i -gt 0 -and $b[$i - 1] -eq 13) { $crlf++ }
+              }
+            }
+            if ($crlf -gt 0 -and $crlf -lt $lf) {
+              $mixed += "$f ($crlf CRLF, $($lf - $crlf) LF)"
+            }
+          }
+          if ($mixed.Count -eq 0) {
+            Write-Host "OK: no tracked text file mixes CRLF and LF."
+            exit 0
+          }
+          foreach ($m in $mixed) {
+            Write-Host "::error::mixed line endings: $m"
+          }
+          Write-Host "Give each file one convention - its own majority keeps"
+          Write-Host "the commit small. .editorconfig declares end_of_line ="
+          Write-Host "lf; tool-generated files may keep CRLF, but no file may"
+          Write-Host "carry both."
+          Write-Host "no end_of_line."
+          exit 1
+
       - name: "Vulnerable packages (supply-chain gate)"
         # Fails the PR if this project - or anything it pulls in - depends on a
         # package with a known advisory. The plugin parses hostile web input

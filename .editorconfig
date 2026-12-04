@@ -6,11 +6,20 @@ root = true
 
 [*]
 charset = utf-8
-# end_of_line deliberately NOT set: this repo is genuinely mixed (78 .cs files
-# are LF in git, a handful of test files are stored CRLF). Declaring one value
-# makes `dotnet format` rewrite ~2 200 lines of unrelated test files on the
-# first gate run - a security review commit must not bury itself in its own
-# whitespace noise. Pick an EOL policy in its own commit if you want one.
+# end_of_line = lf, and that is not a taste call. `dotnet format whitespace`
+# re-emits the break at every wrapped continuation using the HOST line ending,
+# and CI runs on windows-latest, so with no declaration the format gate
+# silently demands CRLF at those sites and an all-LF file cannot pass it
+# measured: WHITESPACE errors of the form "Replace N characters with
+# \r\n", raised at the wrapped continuations of exactly the files that
+# were converted to LF.
+# The ~2 200 lines that comment feared turned out to be 2 745, across three
+# CRLF-stored test files; they are converted here, in their own commit, which
+# is the policy change this file asked for instead of burying one in a review.
+# Files the formatter never reads - .sln, packages.lock.json, global.json, the
+# HTML parser snapshots - keep their tool-written CRLF; what must never happen
+# is a single file mixing both, and ci.yml has a gate for that.
+end_of_line = lf
 indent_style = space
 trim_trailing_whitespace = true
 
