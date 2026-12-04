@@ -206,12 +206,16 @@ namespace PlayniteVRMods.Tests.Unit
         internal static readonly SolidColorBrush OnBackground = new SolidColorBrush(Color.FromRgb(0xe6, 0xef, 0xf4));
         internal static readonly SolidColorBrush Accent = new SolidColorBrush(Color.FromRgb(0x43, 0xae, 0xd9));
 
+        /// <summary>The muted figure colour, measured off his screen where the counters are drawn.</summary>
+        internal static readonly SolidColorBrush Muted = new SolidColorBrush(Color.FromRgb(0xa3, 0xa3, 0xa3));
+
         /// <summary>The theme as his install answers it: every key the selection ink asks for.</summary>
         internal static object? Lookup(string key) => key switch
         {
             SelectionInk.HighlightColorKey => Highlight,
             SelectionInk.OnAccentKey => OnAccent,
             SelectionInk.OnBackgroundKey => OnBackground,
+            SelectionInk.OnMutedKey => Muted,
             SelectedRowForegroundConverter.LinkKey => Accent,
             _ => null,
         };
@@ -278,6 +282,32 @@ namespace PlayniteVRMods.Tests.Unit
             Assert.That(SelectedRowForegroundConverter.BrushFor(false, lookup), Is.EqualTo(accent));
             Assert.That(SelectedRowForegroundConverter.BrushFor(true, lookup), Is.EqualTo(Brushes.Black),
                 "a silent theme may not leave a name matching its own highlight");
+        }
+
+        [Test]
+        public void ACounter_MutesItselfNormallyAndTakesTheInkWhenSelected()
+        {
+            // The counters are secondary, so they rest muted. Measured on his highlight that muted colour
+            // (#A3A3A3) sits at 1.39:1 - which is how Lists / Matched / Blocked were still invisible after
+            // the name had been fixed. The role exists so they fall back to muted, not to the accent.
+            Assert.That(SelectedRowForegroundConverter.BrushFor(false, LiveTheme.Lookup,
+                    SelectedRowForegroundConverter.MutedParameter),
+                Is.SameAs(LiveTheme.Muted));
+            Assert.That(SelectedRowForegroundConverter.BrushFor(true, LiveTheme.Lookup,
+                    SelectedRowForegroundConverter.MutedParameter),
+                Is.SameAs(LiveTheme.OnAccent),
+                "selected: a counter ends up at the same readable ink as everything else in the row");
+            Assert.That(SelectionInk.ContrastRatio(LiveTheme.Muted.Color, LiveTheme.Highlight), Is.LessThan(2.0),
+                "pinned so nobody 'simplifies' this back to one colour for both states");
+        }
+
+        [Test]
+        public void ACounterInNoThemeAtAll_StillMutesAndStillReads()
+        {
+            Assert.That(SelectedRowForegroundConverter.BrushFor(false, _ => null,
+                SelectedRowForegroundConverter.MutedParameter), Is.EqualTo(Brushes.Gray));
+            Assert.That(SelectedRowForegroundConverter.BrushFor(true, _ => null,
+                SelectedRowForegroundConverter.MutedParameter), Is.EqualTo(Brushes.Black));
         }
 
         [Test]

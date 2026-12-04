@@ -37,19 +37,39 @@ namespace Playnite.VRMods
         /// <summary>The theme key for a link in an unselected row.</summary>
         internal const string LinkKey = "GlyphBrush";
 
+        /// <summary>
+        /// The <c>ConverterParameter</c> that says this text is secondary — a counter, not a name. A
+        /// counter rests on the theme's muted text colour instead of the accent; only the selected state
+        /// is shared, because on the highlight every role has to end up at the same readable ink.
+        /// </summary>
+        internal const string MutedParameter = "Muted";
+
         /// <param name="value">The row's <c>IsSelected</c>.</param>
-        /// <returns>The accent brush, or the selected-row text brush when the row is selected.</returns>
+        /// <param name="parameter"><see cref="MutedParameter"/> for secondary text; anything else, or
+        /// nothing, for a link.</param>
+        /// <returns>The row's resting ink, or the selected-row ink once it is selected.</returns>
         public object Convert(object? value, Type? targetType, object? parameter, CultureInfo? culture)
-            => BrushFor(value is bool selected && selected, ThemeBrushes.Lookup);
+            => BrushFor(value is bool selected && selected, ThemeBrushes.Lookup, parameter as string);
 
         /// <summary>
         /// The brush itself, over an injected lookup — the shape every other themed converter in this
         /// plugin uses, so the theme's keys and the fallbacks can both be pinned without a WPF host.
         /// </summary>
         internal static Brush BrushFor(bool selected, Func<string, object?> lookup)
-            => selected
-                ? SelectionInk.ForHighlight(lookup)
-                : lookup(LinkKey) as Brush ?? Brushes.Cyan;
+            => BrushFor(selected, lookup, null);
+
+        /// <summary>The same decision with the text's role named: a link rests on the accent, a counter on
+        /// the theme's muted text, and both take the selection ink when the row is selected.</summary>
+        internal static Brush BrushFor(bool selected, Func<string, object?> lookup, string? role)
+        {
+            if (selected)
+                return SelectionInk.ForHighlight(lookup);
+
+            if (role == MutedParameter)
+                return lookup(SelectionInk.OnMutedKey) as Brush ?? Brushes.Gray;
+
+            return lookup(LinkKey) as Brush ?? Brushes.Cyan;
+        }
 
         /// <summary>One-way only.</summary>
         public object ConvertBack(object? value, Type? targetType, object? parameter, CultureInfo? culture)

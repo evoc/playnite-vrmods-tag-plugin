@@ -34,6 +34,12 @@ namespace Playnite.VRMods
         internal const string OnBackgroundKey = "TextBrush";
 
         /// <summary>
+        /// Theme key of the ink for secondary text — a figure the eye should pass over. Named here so the
+        /// one place that spells the theme's text roles out has all three in it.
+        /// </summary>
+        internal const string OnMutedKey = "TextBrushDarker";
+
+        /// <summary>
         /// Theme key of the colour a selected row is painted with. The row template animates its cell
         /// border to exactly this, so asking for it is asking what the text will really sit on.
         /// </summary>

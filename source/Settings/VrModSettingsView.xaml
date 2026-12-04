@@ -88,11 +88,19 @@
             <!--
                 Right-aligned number cell (Sources grid, Lists/Matched columns). Theme font +
                 muted color: counts are secondary data, the names/links carry the row.
+
+                Muted is the resting colour, not the answer for a selected row. Measured live on his
+                highlight: #A3A3A3 on #55CDFF is 1.39:1 - these three counters were the last words in the
+                row still painted in a colour the highlight ate. Same decision as the name and the status
+                word, through the same converter; the role only says which colour to fall back to when the
+                row is not selected.
             -->
             <Style x:Key="VrGridNumber" TargetType="TextBlock">
                 <Setter Property="FontFamily" Value="{DynamicResource FontFamily}" />
                 <Setter Property="FontSize" Value="{DynamicResource FontSize}" />
-                <Setter Property="Foreground" Value="{DynamicResource TextBrushDarker}" />
+                <Setter Property="Foreground"
+                        Value="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=DataGridRow}, Converter={StaticResource SelectedRowFg}, ConverterParameter=Muted}"
+                        />
                 <Setter Property="HorizontalAlignment" Value="Right" />
             </Style>
         </ResourceDictionary>
@@ -253,19 +261,27 @@
                                 </DataGridTemplateColumn.Header>
                                 <DataGridTemplateColumn.CellTemplate>
                                     <DataTemplate>
-                                        <StackPanel Orientation="Horizontal">
+                                        <!-- The tooltip lives on the panel rather than on a column CellStyle.
+                                             A column CellStyle is an explicit Style, and an explicit Style replaces
+                                             the theme's implicit DataGridCell style instead of extending it; with
+                                             Playnite's cell template gone, WPF's default one took over and painted
+                                             its own selection colour - measured live, this one cell was a #F0F0F0
+                                             block inside a cyan row while every other column showed the highlight.
+                                             Every other column here carries no CellStyle, and every other column
+                                             renders the highlight correctly, which is the proof for leaving it
+                                             unset rather than a guess. -->
+                                        <StackPanel Orientation="Horizontal" ToolTip="{Binding StatusText}">
                                             <Border Style="{StaticResource VrStatusDot}"
                                                     Background="{Binding StatusText, Converter={StaticResource ErrorToBrush}}"
                                                     Margin="0,0,8,0" />
-                                            <!-- The word, unlike the dot, follows the row's selection. This column
-                                                 carries its own CellStyle, and an explicit Style replaces the theme's
-                                                 implicit one rather than adding to it - so this cell never receives the
-                                                 theme's IsSelected trigger that hands a selected cell its readable ink.
-                                                 It also sets its own colour, to say error / no-data / healthy. On the
-                                                 accent both stop working at once: yellow on the theme's cyan highlight
-                                                 measures 1.1:1, less than the bug this replaced. So the word becomes
-                                                 readable and the dot, which needs no ink to be seen, keeps the status
-                                                 colour for the whole row. -->
+                                            <!-- The word, unlike the dot, follows the row's selection. It sets its own
+                                                 colour to say error / no-data / healthy, and an explicit colour is exactly
+                                                 what the theme's selected-cell ink cannot outvote: yellow measured 1.1:1
+                                                 on his cyan highlight, less contrast than the defect that started this.
+                                                 So the word takes the selection ink when the row is selected, and the
+                                                 dot - which needs no ink to be seen - keeps the status colour for the
+                                                 whole row. The dot binds the same converter without the selection
+                                                 value, which is the whole of the difference between them. -->
                                             <TextBlock Text="{Binding StatusShort}"
                                                    FontFamily="{DynamicResource FontFamily}"
                                                    FontSize="{DynamicResource FontSizeSmall}"
@@ -280,11 +296,6 @@
                                         </StackPanel>
                                     </DataTemplate>
                                 </DataGridTemplateColumn.CellTemplate>
-                                <DataGridTemplateColumn.CellStyle>
-                                    <Style TargetType="DataGridCell">
-                                        <Setter Property="ToolTip" Value="{Binding StatusText}" />
-                                    </Style>
-                                </DataGridTemplateColumn.CellStyle>
                             </DataGridTemplateColumn>
                             <!-- Lists: how many games the source lists (last scan entry count). -->
                             <DataGridTextColumn Width="55" IsReadOnly="True" Binding="{Binding ListedCount}"
