@@ -100,6 +100,20 @@ namespace Playnite.VRMods
         }
 
         /// <summary>
+        /// Presents a log that now holds nothing, and says what emptied it. Both routes to that state -
+        /// opening a log that was never written, and deleting one - take their body from
+        /// <see cref="LoadLog"/> and differ only in the status line. The delete path used to blank the
+        /// body instead, so one screen state read two different ways, and the blank one explained
+        /// nothing. Internal so a test can pin the shared presentation without driving the confirm
+        /// dialog that stands in front of it.
+        /// </summary>
+        internal void ShowEmptyLog(string status)
+        {
+            LoadLog();
+            StatusText.Text = status;
+        }
+
+        /// <summary>
         /// Copy: the whole log, verified. The claim "copied" is only made after the text is read back
         /// out of the clipboard and compared - the Windows clipboard belongs to whoever holds it, and
         /// a write can fail (or land somewhere else) while the call returns without error. A user who
@@ -161,36 +175,49 @@ namespace Playnite.VRMods
         /// Deletes the log - after asking, and only ours. Nothing here touches Playnite's
         /// <c>extensions.log</c>: it belongs to every extension at once, and a "clear the log" button
         /// that quietly deleted other plugins' history would be a defect with a friendly label.
+        /// <para>
+        /// The asking arrives as <paramref name="confirm"/>, so the whole path - nothing to do, refused,
+        /// the file held open, success - is reachable from a test without a Playnite host standing up a
+        /// modal dialog. That is what lets the success case be pinned by behaviour rather than by reading
+        /// the handler.
+        /// </para>
         /// </summary>
-        private void DeleteButton_Click(object sender, RoutedEventArgs e)
+        /// <param name="confirm">Asked how many entries are about to go; returns whether to go ahead.</param>
+        /// <returns>True when the log was emptied.</returns>
+        internal bool DeleteLog(Func<int, bool> confirm)
         {
             if (string.IsNullOrEmpty(_logPath))
-                return;
+                return false;
 
             var text = VrModUpdateLog.ReadAll(_logPath);
             if (text.Length == 0)
             {
                 StatusText.Text = "The log is already empty.";
-                return;
+                return false;
             }
 
-            var held = EntryCount(text);
-            var answer = API.Instance.Dialogs.ShowMessage(
-                "Delete the VRMod Tags update log?\n\nIt holds " + held
-                + " " + EntryWord(held) + " and this cannot be undone. Playnite's own log is not touched.",
-                "VRMod Tags: update log", MessageBoxButton.YesNo, MessageBoxImage.Question);
-            if (answer != MessageBoxResult.Yes)
-                return;
+            if (!confirm(EntryCount(text)))
+                return false;
 
-            if (VrModUpdateLog.Clear(_logPath))
+            if (!VrModUpdateLog.Clear(_logPath))
             {
-                LogText.Text = "";
-                StatusText.Text = "Log deleted.";
-                SetActionsEnabled(false);
-                return;
+                StatusText.Text = "Could not delete it - something has the file open. It is " + _logPath;
+                return false;
             }
 
-            StatusText.Text = "Could not delete it - something has the file open. It is " + _logPath;
+            ShowEmptyLog("Log deleted.");
+            return true;
+        }
+
+        /// <summary>Asks in Playnite's dialog, and only deletes on an unambiguous Yes.</summary>
+        private void DeleteButton_Click(object sender, RoutedEventArgs e)
+        {
+            DeleteLog(held =>
+                API.Instance.Dialogs.ShowMessage(
+                    "Delete the VRMod Tags update log?\n\nIt holds " + held
+                    + " " + EntryWord(held) + " and this cannot be undone. Playnite's own log is not touched.",
+                    "VRMod Tags: update log", MessageBoxButton.YesNo, MessageBoxImage.Question)
+                == MessageBoxResult.Yes);
         }
 
         /// <summary>Closes the window (the title bar's close button, themed like the other dialogs).</summary>
