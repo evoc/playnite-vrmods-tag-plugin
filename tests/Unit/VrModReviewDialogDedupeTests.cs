@@ -118,7 +118,7 @@ namespace PlayniteVRMods.Tests.Unit
             var result = VrModReviewDialog.DedupeByGame(new[] { e });
 
             Assert.That(result, Has.Count.EqualTo(1));
-            Assert.That(result[0].PlayniteGame.Name, Is.EqualTo("Only"));
+            Assert.That(result[0].PlayniteGame?.Name, Is.EqualTo("Only"));
         }
 
         [Test]

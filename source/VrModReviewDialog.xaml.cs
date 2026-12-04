@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
+using System.Globalization;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
@@ -73,7 +74,7 @@ namespace Playnite.VRMods
 
         // Status filter: the set of statuses the user wants to see (multi-select; an empty set
         // means "show all"). Driven by the "Status…" menu (checkable items + quick actions).
-        private readonly HashSet<MatchDecision> _statusFilter = new();
+        private readonly HashSet<VrModReviewRowStatus> _statusFilter = new();
 
         // Debounces the filter box: the filter is applied only after the user pauses
         // typing for this many milliseconds, so a large match list is not re-filtered
@@ -109,7 +110,7 @@ namespace Playnite.VRMods
             _matches = DedupeByGame(matches);
             InitializeComponent();
             DataContext = CreateMatchesView();
-            Title = $"VRMod: Review Matches ({_matches.Count})";
+            Title = ReviewWindowTitle(_matches);
             // Column headers are only in the visual tree once the grid is loaded, so the
             // header-click sort wiring is deferred to the grid's Loaded event.
             MatchesDataGrid.Loaded += OnMatchesGridLoaded;
@@ -413,11 +414,31 @@ namespace Playnite.VRMods
             }
 
             _matchesView.SortDescriptions.Clear();
-            _matchesView.SortDescriptions.Add(new SortDescription(primaryMemberPath, primaryDirection));
-            foreach (var secondary in SecondarySorts)
+            foreach (var description in BuildSortDescriptions(primaryMemberPath, primaryDirection))
             {
-                _matchesView.SortDescriptions.Add(secondary);
+                _matchesView.SortDescriptions.Add(description);
             }
+        }
+
+        /// <summary>
+        /// The sort the view gets: one primary criterion, then <see cref="SecondarySorts"/>. Pulled out of
+        /// <see cref="RebuildSortDescriptions"/> so the composition can be tested without a view, because
+        /// the rule worth pinning is a negative one: <b>no sort but the status order ranks blocked listings
+        /// anywhere</b>. Sorting by source entry, by date, by game - a blocked row sorts where its own text
+        /// puts it, mixed in with everything else. Only the default order (and a click on <b>Status</b>)
+        /// groups rows by state, and that is where <see cref="VrModReviewMatchEntry.StatusSortRank"/> puts
+        /// Blocked last.
+        /// </summary>
+        internal static List<SortDescription> BuildSortDescriptions(
+            string primaryMemberPath,
+            ListSortDirection primaryDirection)
+        {
+            var descriptions = new List<SortDescription>(1 + SecondarySorts.Length)
+            {
+                new SortDescription(primaryMemberPath, primaryDirection),
+            };
+            descriptions.AddRange(SecondarySorts);
+            return descriptions;
         }
 
         /// <summary>
@@ -453,7 +474,14 @@ namespace Playnite.VRMods
             // it. Everything this method does to WINDOW state happens after ActivateGlobalProgress
             // returns - see FinishSave. The worker's only job is the database and settings work.
             FooterPanel.IsEnabled = false;
-            var games = _matches.Select(m => m.PlayniteGame).Distinct().ToList();
+            var games = _matches
+                .Select(m => m.PlayniteGame)
+                // Block rows name no game (a blocked listing is not mapped to anything), and a
+                // keyless mapping row is a bug already reported by ApplyDecisions. Neither can have
+                // links to reconcile, and passing null on would deref in ReconcileSourceLinks.
+                .OfType<Playnite.SDK.Models.Game>()
+                .Distinct()
+                .ToList();
             var matchCount = _matches.Count;
             var totalWork = matchCount + games.Count;
             var progress = _api.Dialogs.ActivateGlobalProgress(
@@ -465,6 +493,12 @@ namespace Playnite.VRMods
                     // RemoveAllVrModTags).
                     using (_api.Database.BufferedUpdate())
                     {
+                        // "Block and remove this mapping" is expressed as the one instruction this path
+                        // already knows how to undo a mapping with - a saved decision reverted to
+                        // Pending, which takes the tags off and clears the decision - rather than a
+                        // second removal path that could disagree with the first about what "off" means.
+                        RevertMappingsOfBlockedRowsMarkedForRemoval(_matches);
+
                         ApplyDecisions(_api, _plugin.TagService.Settings, _matches,
                             (current, total, gameName) =>
                             {
@@ -483,6 +517,23 @@ namespace Playnite.VRMods
                             _plugin.TagService.ReconcileSourceLinks(games[i]);
                         }
                     }
+
+                    // The block list itself, after the library work: a block is not a decision, so it is
+                    // not written by ApplyDecisions, and it must not be written when the library half of
+                    // a "block and remove" failed - a block with the mapping still on the game would
+                    // hide it from every later scan.
+                    var (blockedNow, liftedNow) = CommitBlockStates(
+                        _plugin.TagService.Settings, _matches, DateTime.UtcNow);
+                    if (blockedNow > 0 || liftedNow > 0)
+                    {
+                        // The dialog closes on a successful save, so this is where "not yet in effect"
+                        // has to be said: the block silences suggestions from the NEXT scan, since the
+                        // listing set this dialog showed came from the scan that ran before it.
+                        Log.Info(
+                            $"VRMod Review Dialog: Blocked {blockedNow} listing(s), lifted {liftedNow}. "
+                            + "Blocking affects suggestions from the next scan, not this session.");
+                    }
+
                     _plugin.SavePluginSettings(_plugin.TagService.Settings);
                 },
                 new GlobalProgressOptions("Saving VRMod decisions", false) { IsIndeterminate = false });
@@ -603,6 +654,14 @@ namespace Playnite.VRMods
             var saveable = new List<VrModReviewMatchEntry>(matches.Count);
             foreach (var row in matches)
             {
+                // A block row says nothing about a pairing: it names no game and carries no decision
+                // key, so there is nothing here to write - and trying would dereference a null game or
+                // file a decision against an empty key. Blocks are committed by their own path, which
+                // writes the block list, not by this one. Filtered before the key check because a block
+                // row without a key is NORMAL, while a mapping row without one is a bug worth logging.
+                if (row.IsBlockRow)
+                    continue;
+
                 if (!string.IsNullOrEmpty(row.DecisionKey))
                 {
                     saveable.Add(row);
@@ -785,13 +844,20 @@ namespace Playnite.VRMods
         /// </summary>
         private static void RemoveVrModTagsFromGame(IPlayniteAPI api, VrModReviewMatchEntry match)
         {
+            // A block row names no game, so there is nothing here to take off; a mapping row always has
+            // one, which is exactly the invariant the nullable PlayniteGame documents. Resolved once
+            // here so the dozen removals below work on a value that cannot be null, instead of every
+            // one of them re-testing a property whose nullness is a fact about the row, not about them.
+            if (match.PlayniteGame is not { } game)
+                return;
+
             // Remove every VRMod category tag this match has (if present) — a mod may have several.
             foreach (var category in match.Categories)
             {
                 if (!VrModCategories.IsKnownTagValue(category)) continue;
                 var categoryTag = api.Database.Tags.FirstOrDefault(t => t.Name == VrModCategories.TagNameFor(category));
-                if (categoryTag != null && match.PlayniteGame.TagIds?.Contains(categoryTag.Id) == true)
-                    match.PlayniteGame.TagIds.Remove(categoryTag.Id);
+                if (categoryTag != null && game.TagIds?.Contains(categoryTag.Id) == true)
+                    game.TagIds.Remove(categoryTag.Id);
             }
 
             // Remove the capability/quality facet tags THIS match has (mirror of the category
@@ -799,20 +865,20 @@ namespace Playnite.VRMods
             // match would keep "VRMod 6DOF" until the next full scan cleaned it. Gated on the
             // match's own capabilities so a sibling match's facets survive.
             if (match.Is6DOF == true)
-                RemoveTagIfPresent(api, match, VrModCategories.Tag6DOF);
+                RemoveTagIfPresent(api, game, VrModCategories.Tag6DOF);
             if (match.IsFirstPerson == true)
-                RemoveTagIfPresent(api, match, VrModCategories.TagFirstPerson);
+                RemoveTagIfPresent(api, game, VrModCategories.TagFirstPerson);
             if (match.IsThirdPerson == true)
-                RemoveTagIfPresent(api, match, VrModCategories.TagThirdPerson);
+                RemoveTagIfPresent(api, game, VrModCategories.TagThirdPerson);
             foreach (var q in match.Qualities)
                 if (VrModCategories.IsKnownTagValue(q))
-                    RemoveTagIfPresent(api, match, VrModCategories.TagNameForQuality(q));
+                    RemoveTagIfPresent(api, game, VrModCategories.TagNameForQuality(q));
             foreach (var m in match.Motions)
                 if (VrModCategories.IsKnownTagValue(m))
-                    RemoveTagIfPresent(api, match, VrModCategories.TagNameForMotion(m));
+                    RemoveTagIfPresent(api, game, VrModCategories.TagNameForMotion(m));
             foreach (var s in match.ModStatuses)
                 if (VrModCategories.IsKnownTagValue(s))
-                    RemoveTagIfPresent(api, match, VrModCategories.TagNameForStatus(s));
+                    RemoveTagIfPresent(api, game, VrModCategories.TagNameForStatus(s));
 
             // If no VRMod tags remain, remove the umbrella "VRMod" tag. Build the set of
             // VRMod tag IDs once (O(#tags)) and test TagIds membership (O(#tagIds)) — the
@@ -821,29 +887,29 @@ namespace Playnite.VRMods
             // the per-call set is exact; result is identical to the old projection.
             var vrModTagIds = new HashSet<Guid>(
                 api.Database.Tags.Where(t => VrModCategories.IsPluginTagName(t.Name)).Select(t => t.Id));
-            var hasVrModTagsRemaining = match.PlayniteGame.TagIds?.Any(id => vrModTagIds.Contains(id)) == true;
+            var hasVrModTagsRemaining = game.TagIds?.Any(id => vrModTagIds.Contains(id)) == true;
             if (!hasVrModTagsRemaining)
             {
                 var umbrellaTag = api.Database.Tags.FirstOrDefault(t => t.Name == VrModCategories.TagUmbrella);
-                if (umbrellaTag != null && match.PlayniteGame.TagIds?.Contains(umbrellaTag.Id) == true)
-                    match.PlayniteGame.TagIds.Remove(umbrellaTag.Id);
+                if (umbrellaTag != null && game.TagIds?.Contains(umbrellaTag.Id) == true)
+                    game.TagIds.Remove(umbrellaTag.Id);
             }
 
             // As on the accept path: the removals above edited the list in place, and a game's views
             // refresh from the list being replaced (see VrModGameTags). Update() then persists it.
-            VrModGameTags.SetTags(match.PlayniteGame, match.PlayniteGame.TagIds);
-            api.Database.Games.Update(match.PlayniteGame);
+            VrModGameTags.SetTags(game, game.TagIds);
+            api.Database.Games.Update(game);
         }
 
         /// <summary>
-        /// Removes the tag with the exact <paramref name="tagName"/> from the match's game if
+        /// Removes the tag with the exact <paramref name="tagName"/> from <paramref name="game"/> if
         /// present (and the tag exists in the database). No-op when the tag is unknown or absent.
         /// </summary>
-        private static void RemoveTagIfPresent(IPlayniteAPI api, VrModReviewMatchEntry match, string tagName)
+        private static void RemoveTagIfPresent(IPlayniteAPI api, Playnite.SDK.Models.Game game, string tagName)
         {
             var tag = api.Database.Tags.FirstOrDefault(t => t.Name == tagName);
-            if (tag != null && match.PlayniteGame.TagIds?.Contains(tag.Id) == true)
-                match.PlayniteGame.TagIds.Remove(tag.Id);
+            if (tag != null && game.TagIds?.Contains(tag.Id) == true)
+                game.TagIds.Remove(tag.Id);
         }
 
         /// <summary>
@@ -868,9 +934,20 @@ namespace Playnite.VRMods
         internal static List<VrModReviewMatchEntry> BulkTargets(
             IEnumerable<VrModReviewMatchEntry> selectedRows, List<VrModReviewMatchEntry> visibleRows)
         {
-            var selected = selectedRows as IList<VrModReviewMatchEntry> ?? selectedRows.ToList();
-            if (selected.Count == 0)
-                return visibleRows;
+            // A block row decides nothing about a pairing, so Accept/Reject never act on it: setting its
+            // status would show it as "New" and Save would then skip it silently (it has no decision
+            // key), which is a row lying about what it did. Its one transition is Unblock.
+            var raw = selectedRows as IList<VrModReviewMatchEntry> ?? selectedRows.ToList();
+
+            // Two different empties, and only one of them means "all":
+            // - nothing selected at all → the rows the filters are showing.
+            // - a selection with nothing actionable in it (only block rows) → NOTHING. Widening here
+            //   would accept every row on screen because the user happened to have a blocked listing
+            //   selected, which is the accident the rest of this rule exists to prevent.
+            if (raw.Count == 0)
+                return visibleRows.Where(r => !r.IsBlockRow).ToList();
+
+            var selected = raw.Where(r => !r.IsBlockRow).ToList();
             var visible = new HashSet<VrModReviewMatchEntry>(visibleRows);
             return selected.Where(visible.Contains).ToList();
         }
@@ -1193,6 +1270,11 @@ namespace Playnite.VRMods
         {
             if (entry == null)
                 return;
+            // A block row decides nothing: cycling it would hand a status to a row that names no game,
+            // and its one transition is Unblock. (Its status is already ignored by the grid's filter and
+            // sort, which read RowStatus.)
+            if (entry.IsBlockRow)
+                return;
             entry.Status = entry.Status == MatchDecision.Pending
                 ? MatchDecision.Accepted
                 : entry.Status == MatchDecision.Accepted
@@ -1339,23 +1421,28 @@ namespace Playnite.VRMods
         /// (a fresh ContextMenu each open so the checkmarks reflect the current state).
         /// </summary>
         internal static ContextMenu BuildStatusMenu(
-            IEnumerable<MatchDecision> currentSelection,
-            System.Action<IEnumerable<MatchDecision>> apply)
+            IEnumerable<VrModReviewRowStatus> currentSelection,
+            System.Action<IEnumerable<VrModReviewRowStatus>> apply)
         {
             var menu = new ContextMenu();
-            var current = new HashSet<MatchDecision>(currentSelection);
-            AddStatusItem(menu, "Pending", MatchDecision.Pending, current, apply);
-            AddStatusItem(menu, "Accepted", MatchDecision.Accepted, current, apply);
-            AddStatusItem(menu, "Rejected", MatchDecision.Rejected, current, apply);
+            var current = new HashSet<VrModReviewRowStatus>(currentSelection);
+            AddStatusItem(menu, "Pending", VrModReviewRowStatus.Pending, current, apply);
+            AddStatusItem(menu, "Accepted", VrModReviewRowStatus.Accepted, current, apply);
+            AddStatusItem(menu, "Rejected", VrModReviewRowStatus.Rejected, current, apply);
+            // The two block states sit below the decisions because they are not decisions: a blocked
+            // listing asks nothing of the user, and "Blocked" is how he finds the rows he blocked so he
+            // can read them or undo them.
+            AddStatusItem(menu, "Blocked", VrModReviewRowStatus.Blocked, current, apply);
+            AddStatusItem(menu, "Unblocked", VrModReviewRowStatus.Unblocked, current, apply);
 
             menu.Items.Add(new Separator());
 
             var pendingOnly = new MenuItem { Header = "Pending only" };
-            pendingOnly.Click += (s, a) => apply(new[] { MatchDecision.Pending });
+            pendingOnly.Click += (s, a) => apply(new[] { VrModReviewRowStatus.Pending });
             menu.Items.Add(pendingOnly);
 
             var showAll = new MenuItem { Header = "Show all" };
-            showAll.Click += (s, a) => apply(Array.Empty<MatchDecision>());
+            showAll.Click += (s, a) => apply(Array.Empty<VrModReviewRowStatus>());
             menu.Items.Add(showAll);
 
             return menu;
@@ -1367,8 +1454,8 @@ namespace Playnite.VRMods
         /// <paramref name="current"/> and invokes <paramref name="apply"/> with the updated set.
         /// </summary>
         private static void AddStatusItem(
-            ContextMenu menu, string label, MatchDecision status,
-            HashSet<MatchDecision> current, System.Action<IEnumerable<MatchDecision>> apply)
+            ContextMenu menu, string label, VrModReviewRowStatus status,
+            HashSet<VrModReviewRowStatus> current, System.Action<IEnumerable<VrModReviewRowStatus>> apply)
         {
             var item = new MenuItem
             {
@@ -1385,7 +1472,7 @@ namespace Playnite.VRMods
         /// Applies a status-filter selection (from the menu) to the dialog's state: replaces
         /// <see cref="_statusFilter"/>, then re-applies it (button label, view, empty hint).
         /// </summary>
-        private void ApplyStatusFilter(IEnumerable<MatchDecision> statuses)
+        private void ApplyStatusFilter(IEnumerable<VrModReviewRowStatus> statuses)
         {
             _statusFilter.Clear();
             foreach (var s in statuses)
@@ -1412,12 +1499,409 @@ namespace Playnite.VRMods
         private void UpdateStatusButton()
         {
             var labels = new List<string>();
-            if (_statusFilter.Contains(MatchDecision.Pending)) labels.Add("Pending");
-            if (_statusFilter.Contains(MatchDecision.Accepted)) labels.Add("Accepted");
-            if (_statusFilter.Contains(MatchDecision.Rejected)) labels.Add("Rejected");
+            if (_statusFilter.Contains(VrModReviewRowStatus.Pending)) labels.Add("Pending");
+            if (_statusFilter.Contains(VrModReviewRowStatus.Accepted)) labels.Add("Accepted");
+            if (_statusFilter.Contains(VrModReviewRowStatus.Rejected)) labels.Add("Rejected");
+            if (_statusFilter.Contains(VrModReviewRowStatus.Blocked)) labels.Add("Blocked");
+            if (_statusFilter.Contains(VrModReviewRowStatus.Unblocked)) labels.Add("Unblocked");
             StatusButton.Content = labels.Count == 0
                 ? "Status: all"
                 : "Status: " + string.Join(" + ", labels);
+        }
+
+        // --- Blocking a source listing -------------------------------------
+
+        /// <summary>
+        /// The listings a Block command means: the mods behind the <b>selected</b> rows.
+        ///
+        /// Deliberately NOT <see cref="GetBulkTargets"/>. That falls back to "every visible row" when
+        /// nothing is selected, which is right for Accept/Reject - per-row, cheap, each one undoable -
+        /// and wrong here, where the same fallback would block every listing the current filter happens
+        /// to show. A block suppresses evidence the plugin would otherwise offer again, so its scope is
+        /// the user's selection or nothing; with no selection the menu item is disabled.
+        /// </summary>
+        /// <param name="selectedRows">The grid's selection.</param>
+        /// <param name="visibleRows">The rows the filters are showing.</param>
+        /// <returns>The rows a Block command would act on.</returns>
+        internal static List<VrModReviewMatchEntry> BlockScope(
+            IEnumerable<VrModReviewMatchEntry> selectedRows,
+            IEnumerable<VrModReviewMatchEntry> visibleRows)
+        {
+            var visible = new HashSet<VrModReviewMatchEntry>(visibleRows);
+            return selectedRows
+                .Where(visible.Contains)                    // what is on screen is what changes
+                .Where(r => !r.IsBlockRow)                   // a block row is lifted, never blocked
+                .Where(r => r.BlockState == VrModBlockRowState.None)   // already blocked this session
+                .ToList();
+        }
+
+        /// <summary>
+        /// The listing a row belongs to, as stored in the block list.
+        ///
+        /// A row built from the block list carries its own key (<see cref="VrModReviewMatchEntry.BlockKey"/>)
+        /// and wins: its stored mod half is the listing's IDENTITY, which the grid never shows - the row
+        /// displays the listing's name, and rebuilding a key from a name would fail to find the block the
+        /// user is lifting. Otherwise the key is the mod half of the row's decision key, which is the same
+        /// identity by construction.
+        /// </summary>
+        internal static string ListingKeyOf(VrModReviewMatchEntry row)
+            => !string.IsNullOrEmpty(row.BlockKey)
+                ? row.BlockKey
+                : VrModNameMatcher.BlockKeyOfDecisionKey(row.DecisionKey)
+                  ?? $"{row.SourceId}{VrModNameMatcher.DecisionKeySeparator}{row.SourceGameName}";
+
+        /// <summary>
+        /// The listing lines a set of freshly blocked rows needs, appended to the grid's rows.
+        ///
+        /// A block is a fact about a listing, and a listing has its own line - the one that reads
+        /// <b>Blocked (new)</b>, carries the block date once it has one, and is what <b>Unblock</b> is for.
+        /// When the user blocks from a pairing row, that row becomes the carrier of the pending write; this
+        /// is where the listing's own line comes into being, so the two-line shape does not wait for the
+        /// Save and the reopen.
+        ///
+        /// The row copies what the listing is (source, name, link, tag set) from the pairing the user
+        /// clicked: same run, same entry, so the two lines describe the same listing. What it does not copy
+        /// is any date. A block placed this session has no date to show until it is saved, so
+        /// <b>Saved at</b> stays a dash and the <b>Changed since</b> filters - which ask about saved
+        /// changes - have nothing to match. That is the same answer the row gives once the settings hold
+        /// the block and the next scan rebuilds it.
+        /// </summary>
+        /// <param name="matches">The grid's rows; new listing rows are appended.</param>
+        /// <param name="targets">The rows the user blocked from.</param>
+        /// <returns>How many listing rows were added (0 when every listing already had one).</returns>
+        internal static int AddBlockRowsForPendingBlocks(
+            List<VrModReviewMatchEntry> matches,
+            IEnumerable<VrModReviewMatchEntry> targets)
+        {
+            var added = 0;
+
+            foreach (var listing in targets
+                         .Where(r => r.BlockState == VrModBlockRowState.Blocked)
+                         .GroupBy(r => ListingKeyOf(r), StringComparer.Ordinal))
+            {
+                if (matches.Any(r => r.IsBlockRow && ListingKeyOf(r) == listing.Key))
+                    continue;
+
+                var source = listing.First();
+                matches.Add(new VrModReviewMatchEntry
+                {
+                    SourceId = source.SourceId,
+                    SourceName = source.SourceName,
+                    SourceGameName = source.SourceGameName,
+                    SourceUrl = source.SourceUrl,
+                    // Copies of the lists, never the lists themselves: two rows of one listing may show the
+                    // same tags, but they must not share one mutable list.
+                    Categories = new List<string>(source.Categories),
+                    Qualities = new List<string>(source.Qualities),
+                    Motions = new List<string>(source.Motions),
+                    ModStatuses = new List<string>(source.ModStatuses),
+                    Is6DOF = source.Is6DOF,
+                    IsBlockRow = true,
+                    BlockState = VrModBlockRowState.Blocked,
+                    // Not in the plugin's JSON yet - which is exactly what makes this row read
+                    // "Blocked (new)" rather than "Blocked".
+                    PersistedBlocked = false,
+                    ListingIsBlocked = true,
+                    // The stored key, from the row the user clicked: lifting this block has to address the
+                    // identity, not the name the grid shows.
+                    BlockKey = listing.Key,
+                });
+                added++;
+            }
+
+            return added;
+        }
+
+        /// <summary>
+        /// Which of the rows a Block command covers would lose something from the library if it were
+        /// dropped: a row whose mapping is <b>saved</b> has tags and a link sitting on its game, and
+        /// blocking it completely takes them off. A suggestion, or an accept staged this session, has
+        /// nothing applied yet - blocking it destroys nothing, so it needs no warning.
+        /// </summary>
+        internal static List<VrModReviewMatchEntry> RowsBlockingWouldUnmap(
+            IEnumerable<VrModReviewMatchEntry> targets)
+            => targets.Where(r => r.PersistedDecision == MatchDecision.Accepted).ToList();
+
+        /// <summary>
+        /// The Block menu item's label: what it will do, spelled out. "for other games" is not decoration
+        /// - a block stops the LISTING from being offered, while mappings the user did not select (and any
+        /// exact pairing) survive it, so the label must not promise more than that.
+        /// </summary>
+        /// <param name="listingCount">Distinct listings in scope.</param>
+        /// <param name="mappingCount">Mappings that would be removed.</param>
+        internal static string BlockMenuLabel(int listingCount, int mappingCount)
+        {
+            var what = listingCount == 1 ? "this mod" : $"these {listingCount} mods";
+            if (mappingCount == 0)
+                return $"Block {what} for other games";
+            return $"Block {what} and remove {mappingCount} mapping{(mappingCount == 1 ? "" : "s")}";
+        }
+
+        /// <summary>
+        /// Keeps the two block menu items honest about what clicking them would do, each time the menu
+        /// opens: the label counts what is in scope (the caption carries the numbers, as the bulk buttons
+        /// do), and a command with nothing to act on is disabled rather than silently inert.
+        /// </summary>
+        private void RowContextMenu_Opened(object sender, RoutedEventArgs e)
+        {
+            var selected = MatchesDataGrid.SelectedItems.OfType<VrModReviewMatchEntry>().ToList();
+
+            var targets = BlockScope(selected, VisibleMatchRows());
+            var listings = targets.Select(ListingKeyOf).Distinct().Count();
+            var mappings = RowsBlockingWouldUnmap(targets).Count;
+            BlockMenuItem.Header = BlockMenuLabel(listings, mappings);
+            BlockMenuItem.IsEnabled = targets.Count > 0;
+
+            var lifting = selected.Count(r => r.BlockState != VrModBlockRowState.None);
+            UnblockMenuItem.Header = lifting <= 1 ? "Unblock" : $"Unblock {lifting} mods";
+            UnblockMenuItem.IsEnabled = lifting > 0;
+        }
+
+        /// <summary>
+        /// Blocks the listings behind the selected rows. Every row of a blocked listing
+        /// moves together, so the user never sees half a mod blocked. Where a selected row carries a
+        /// SAVED mapping, blocking would take its tags and links off - so the user is asked first, and
+        /// only the mappings he selected go; the same listing's other mappings stay.
+        /// </summary>
+        private void BlockMenuItem_Click(object sender, RoutedEventArgs e)
+        {
+            var targets = BlockScope(
+                MatchesDataGrid.SelectedItems.OfType<VrModReviewMatchEntry>(), VisibleMatchRows());
+            if (targets.Count == 0)
+                return;
+
+            var unmapped = RowsBlockingWouldUnmap(targets);
+            if (unmapped.Count > 0 && !ConfirmBlockRemovingMappings(unmapped))
+                return;
+
+            foreach (var row in targets)
+            {
+                row.BlockState = VrModBlockRowState.Blocked;
+                row.ListingIsBlocked = true;
+            }
+
+            // And the listing gets its own line, so the grid reads the same before the Save as after it:
+            // the row the user clicked is a pairing, and a block is a fact about the listing above it.
+            AddBlockRowsForPendingBlocks(_matches, targets);
+
+            AfterBlockStatesChanged();
+        }
+
+        /// <summary>
+        /// The confirmation shown only when blocking would remove saved mappings. It names the games, and
+        /// says plainly that the tags come off and the decision is forgotten (so the pairing will be asked
+        /// again) - and that mappings he did not select are untouched, which is the part he would
+        /// otherwise assume the worst about. Closing the dialog counts as Cancel.
+        /// </summary>
+        /// <param name="unmapped">The rows whose saved mappings would be removed.</param>
+        /// <returns>True when the user chose to remove and block.</returns>
+        private bool ConfirmBlockRemovingMappings(List<VrModReviewMatchEntry> unmapped)
+        {
+            const string removeTitle = "Remove and block";
+            const string cancelTitle = "Cancel";
+
+            var names = string.Join(", ", unmapped.Take(4).Select(r =>
+                string.IsNullOrEmpty(r.GameDisplayName) ? r.SourceGameName : r.GameDisplayName));
+            if (unmapped.Count > 4)
+                names += ", …";
+
+            var chosen = _api.Dialogs.ShowMessage(
+                $"Remove {unmapped.Count} mapping{(unmapped.Count == 1 ? "" : "s")} and block this mod?\n\n"
+                + $"Saving removes the tags and links they put on {names} (tags you added yourself stay) "
+                + "and forgets those decisions, so those pairings will be asked again.\n\n"
+                + "Mappings you did not select stay untouched.",
+                "Block this mod",
+                MessageBoxImage.Warning,
+                new List<MessageBoxOption>
+                {
+                    new MessageBoxOption(removeTitle, isDefault: true),
+                    new MessageBoxOption(cancelTitle, isCancel: true),
+                });
+
+            return chosen?.Title == removeTitle;
+        }
+
+        /// <summary>
+        /// Lifts the blocks on the selected rows. Lifting is not selection-scoped the way removal is: a
+        /// block belongs to a listing, not to a row.
+        ///
+        /// A saved block becomes an <c>Unblocked</c> row with a <c>?</c> target, because what it will map
+        /// to genuinely is unknown until the next scan re-offers it. A block placed in this session and
+        /// never saved simply goes back to what the row was - nothing was ever written, so nothing is
+        /// left behind to show.
+        /// </summary>
+        private void UnblockMenuItem_Click(object sender, RoutedEventArgs e)
+        {
+            var lifting = MatchesDataGrid.SelectedItems.OfType<VrModReviewMatchEntry>()
+                .Where(r => r.BlockState != VrModBlockRowState.None)
+                .ToList();
+            if (lifting.Count == 0)
+                return;
+
+            // A block belongs to a listing, so every row of one lifts together: the listing's own line, and
+            // the pairings that were marked as its. Leaving one behind would either write back a block the
+            // user just lifted, or show a listing still blocked under a status saying otherwise.
+            LiftBlocksForKeys(
+                _matches,
+                lifting.Select(ListingKeyOf).Distinct(StringComparer.Ordinal));
+
+            AfterBlockStatesChanged();
+        }
+
+        /// <summary>
+        /// Lifts the blocks on every row of the given listings, and reports what the grid lost.
+        ///
+        /// Three cases, because "lifted" means something different in each. A <b>saved</b> block's line
+        /// stays, reading <b>Unblocked</b> with a <c>?</c> where its game would be: the listing is coming
+        /// back, and only the next scan can say what it will map to. A line born minutes ago from a block
+        /// that was never saved goes away entirely - nothing was written, so nothing is left to explain.
+        /// And a pairing row goes back to being only a pairing: it never claimed to be blocked (its status
+        /// said what it decided), it only belonged to a blocked listing, and now it does not.
+        /// </summary>
+        /// <param name="matches">The grid's rows; lifted in place, unsaved listing lines removed.</param>
+        /// <param name="keys">The listings whose blocks the user lifted.</param>
+        /// <returns>Rows now reading Unblocked, and rows removed.</returns>
+        internal static (int Unblocked, int Removed) LiftBlocksForKeys(
+            List<VrModReviewMatchEntry> matches,
+            IEnumerable<string> keys)
+        {
+            var wanted = new HashSet<string>(keys, StringComparer.Ordinal);
+            if (wanted.Count == 0)
+                return (0, 0);
+
+            var unblocked = 0;
+            var gone = new List<VrModReviewMatchEntry>();
+            foreach (var row in matches.Where(r => wanted.Contains(ListingKeyOf(r))).ToList())
+            {
+                if (row.IsBlockRow)
+                {
+                    if (row.PersistedBlocked)
+                    {
+                        row.BlockState = VrModBlockRowState.Unblocked;
+                        // The target is unknown, not empty: an empty cell reads as a bug, and "?" is the
+                        // grid's way of saying "this needs a scan before it can name a game again".
+                        row.GameDisplayName = "?";
+                        unblocked++;
+                    }
+                    else
+                    {
+                        gone.Add(row);
+                    }
+                }
+                else
+                {
+                    row.BlockState = VrModBlockRowState.None;
+                    row.ListingIsBlocked = false;
+                }
+            }
+
+            foreach (var row in gone)
+                matches.Remove(row);
+
+            return (unblocked, gone.Count);
+        }
+
+        /// <summary>
+        /// Shared tail for both block actions: the grid's status text, filter membership and sort position
+        /// all changed on the data, so refresh the view (and the counts that describe it). No Save has
+        /// happened - a block reaches the settings only with the dialog's Save.
+        /// </summary>
+        private void AfterBlockStatesChanged()
+        {
+            _matchesView?.Refresh();
+            UpdateEmptyHint();
+            UpdateBulkButtons();
+            RefreshTitle();
+        }
+
+        /// <summary>
+        /// The window's caption: how many lines the grid is showing. It is a function of the live row list
+        /// rather than a figure fixed at construction, because a Block adds the listing's own line to that
+        /// list later - and a caption still quoting the old total understates what is on screen.
+        /// </summary>
+        /// <param name="rows">The rows the grid holds.</param>
+        /// <returns>The caption for them.</returns>
+        internal static string ReviewWindowTitle(IReadOnlyCollection<VrModReviewMatchEntry> rows)
+            => $"VRMod: Review Matches ({rows.Count})";
+
+        /// <summary>Puts the caption back in step with the rows the grid is showing.</summary>
+        private void RefreshTitle() => Title = ReviewWindowTitle(_matches);
+
+        /// <summary>
+        /// The block list is the source of truth for a block, so this is where one becomes durable:
+        /// every listing behind a row the user marked Blocked is written once (several rows, one mod),
+        /// and every listing whose row he lifted is cleared. Idempotent by construction - re-blocking
+        /// what the settings already hold changes nothing and clones nothing.
+        ///
+        /// Runs after the library work of a Save and before the settings are written, so a block can
+        /// never be stored against a mapping whose removal failed: that combination would hide a live
+        /// mapping from every later scan.
+        /// </summary>
+        /// <param name="settings">The plugin settings holding the block list.</param>
+        /// <param name="matches">The rows as the dialog leaves them.</param>
+        /// <param name="nowUtc">When the user saved.</param>
+        /// <returns>How many listings were newly blocked, and how many blocks were lifted.</returns>
+        internal static (int Blocked, int Unblocked) CommitBlockStates(
+            VrModTagSettings settings,
+            IEnumerable<VrModReviewMatchEntry> matches,
+            DateTime nowUtc)
+        {
+            var blocked = 0;
+            var unblocked = 0;
+            // One write per listing: blocking a mod from a grid row, and lifting it from the same mod's
+            // second row, must not fight over one entry.
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+
+            foreach (var row in matches)
+            {
+                if (row.BlockState == VrModBlockRowState.None)
+                    continue;
+
+                var key = ListingKeyOf(row);
+                if (!seen.Add(key))
+                    continue;
+
+                switch (row.BlockState)
+                {
+                    case VrModBlockRowState.Blocked when !row.PersistedBlocked:
+                        if (settings.SetListingBlocked(key, nowUtc))
+                            blocked++;
+                        break;
+                    case VrModBlockRowState.Unblocked when row.PersistedBlocked:
+                        if (settings.ClearListingBlocked(key))
+                            unblocked++;
+                        break;
+                        // A block row the user did not touch (Blocked, already saved) and a block lifted in
+                        // the same session it was placed (Unblocked, never saved) both mean: write nothing.
+                }
+            }
+
+            return (blocked, unblocked);
+        }
+
+        /// <summary>
+        /// For every row the user blocked whose mapping is SAVED - the case he confirmed in the dialog -
+        /// revert the row to Pending so the existing save path takes its tags and link off and clears the
+        /// decision. Rows with nothing saved (a suggestion, an accept staged this session) are left
+        /// alone: there is nothing applied to remove, and touching them would clear a decision nobody
+        /// made. Returns how many mappings this unwinds, for the log.
+        /// </summary>
+        internal static int RevertMappingsOfBlockedRowsMarkedForRemoval(
+            IEnumerable<VrModReviewMatchEntry> matches)
+        {
+            var reverted = 0;
+            foreach (var row in matches)
+            {
+                if (row.BlockState != VrModBlockRowState.Blocked)
+                    continue;
+                if (row.PersistedDecision != MatchDecision.Accepted)
+                    continue;
+
+                row.Status = MatchDecision.Pending;
+                reverted++;
+            }
+
+            return reverted;
         }
 
         /// <summary>
@@ -1489,7 +1973,7 @@ namespace Playnite.VRMods
                     // games the plugin tagged and is fast on a big library. _matches is reset
                     // to Pending (not cleared) by now, so its PlayniteGame refs are the games.
                     _plugin.TagService.RemoveAllVrModTags(
-                        _matches.Where(m => m.PlayniteGame != null).Select(m => m.PlayniteGame).Distinct().ToList(),
+                        _matches.Select(m => m.PlayniteGame).OfType<Playnite.SDK.Models.Game>().Distinct().ToList(),
                         (current, total, gameName) =>
                         {
                             a.ProgressMaxValue = total;
@@ -1935,15 +2419,25 @@ namespace Playnite.VRMods
 
         /// <summary>
         /// Pure, testable status filter: an entry is visible when no status is selected (show
-        /// all) or when its <see cref="VrModReviewMatchEntry.Status"/> is one of the selected
-        /// statuses (a multi-select union).
+        /// all) or when its <see cref="VrModReviewMatchEntry.RowStatus"/> is one of the selected
+        /// statuses (a multi-select union). It filters on the row status rather than on
+        /// <see cref="VrModReviewMatchEntry.Status"/> because the grid can say two things the decision
+        /// store cannot: Blocked and Unblocked.
+        ///
+        /// <b>Blocked</b> answers with the listing's own line AND the pairings hanging off it: a user who
+        /// filtered to Blocked came to look at what he blocked, and the pairing his block left in the
+        /// library is part of what he is looking at. Those pairings say what they decided (Saved, Pending),
+        /// because that is still true of them.
         /// </summary>
         /// <param name="m">The match entry to test.</param>
         /// <param name="selected">The selected statuses (empty = show all).</param>
         /// <returns>True if the entry should be visible.</returns>
-        internal static bool MatchStatusFilter(VrModReviewMatchEntry m, IReadOnlyCollection<MatchDecision> selected)
+        internal static bool MatchStatusFilter(
+            VrModReviewMatchEntry m, IReadOnlyCollection<VrModReviewRowStatus> selected)
         {
-            return selected.Count == 0 || selected.Contains(m.Status);
+            return selected.Count == 0
+                || selected.Contains(m.RowStatus)
+                || (m.ListingIsBlocked && selected.Contains(VrModReviewRowStatus.Blocked));
         }
 
         /// <summary>
@@ -1966,7 +2460,9 @@ namespace Playnite.VRMods
                 m.PlayniteGame?.Name ?? string.Empty,
                 string.Join("\n", m.Categories),
                 m.TagPreview,
-                m.Status.ToString(),
+                // The row's own vocabulary, not the stored decision: a block row's decision is a
+                // meaningless Pending, and a user typing "blocked" is looking for the block.
+                m.RowStatus.ToString(),
                 m.DisplayStatusText,
                 m.SavedAtDisplay);
             return haystack.IndexOf(filterText, StringComparison.OrdinalIgnoreCase) >= 0;
@@ -2067,41 +2563,76 @@ namespace Playnite.VRMods
     }
 
     /// <summary>
-    /// WPF value converter for MatchDecision → Brush (color).
+    /// WPF value converter for <see cref="VrModReviewRowStatus"/> → Brush (colour).
     ///
-    /// Used in the review dialog to color-code the Status column:
-    /// - Accepted → Green
-    /// - Rejected → OrangeRed
-    /// - Pending → Gray
+    /// Used in the review dialog to colour the Status column:
+    /// - Accepted → the theme's positive colour
+    /// - Rejected → the theme's negative colour
+    /// - Blocked, Unblocked, Pending → the theme's muted text
     ///
-    /// This provides visual feedback to the user about the current decision state.
+    /// It converts the grid's status, not the decision. The status cell's text comes from
+    /// <see cref="VrModReviewMatchEntry.RowStatus"/>, so colouring that text by
+    /// <see cref="VrModReviewMatchEntry.Decision"/> made a blocked pairing read "Blocked" in the green of a
+    /// saved accept: the label from one axis, its colour from the other. The block states are muted because
+    /// a block is inert by design - it stops a listing being offered, and takes nothing back.
+    ///
+    /// Every colour is a theme key, never a literal. This column used to answer
+    /// <see cref="Brushes.Green"/> / <see cref="Brushes.OrangeRed"/> / <see cref="Brushes.Gray"/>, which are
+    /// guesses about a dark background: on a light theme the muted state rendered as beige on white, and
+    /// the rest of the plugin had been resolving these same keys since the settings view was written.
     /// </summary>
-    public class MatchDecisionToBrushConverter : IValueConverter
+    public class VrModReviewRowStatusToBrushConverter : IValueConverter
     {
         /// <summary>
-        /// Converts a MatchDecision to a SolidColorBrush for display.
+        /// Converts a <see cref="VrModReviewRowStatus"/> to a Brush for display.
         /// </summary>
-        /// <param name="value">The MatchDecision to convert.</param>
+        /// <param name="value">The row status to convert.</param>
         /// <param name="targetType">Expected type (ignored).</param>
         /// <param name="parameter">Converter parameter (not used).</param>
         /// <param name="culture">Culture info (not used).</param>
-        /// <returns>Green brush for Accepted, OrangeRed for Rejected, Gray for Pending.</returns>
-        public object Convert(object value, System.Type targetType, object parameter, System.Globalization.CultureInfo culture)
+        /// <returns>The theme brush for that state, or this dialog's own fallback.</returns>
+        public object Convert(object? value, Type? targetType, object? parameter, CultureInfo? culture)
+            => BrushFor(value is VrModReviewRowStatus rowStatus
+                ? rowStatus
+                : VrModReviewRowStatus.Pending);
+
+        /// <summary>
+        /// The theme brush a state wears, read from the active theme.
+        /// </summary>
+        internal static Brush BrushFor(VrModReviewRowStatus status) => BrushFor(status, ThemeBrushes.Lookup);
+
+        /// <summary>
+        /// As <see cref="BrushFor(VrModReviewRowStatus)"/> with the resource lookup handed in, so the
+        /// state-to-colour decision can be tested without a running WPF application - which is the part
+        /// worth testing, since the lookup itself is one line of <c>TryFindResource</c>.
+        /// </summary>
+        internal static Brush BrushFor(VrModReviewRowStatus status, Func<string, object?> lookup)
         {
-            if (value is MatchDecision decision)
-            {
-                if (decision == MatchDecision.Accepted)
-                    return new SolidColorBrush(Colors.Green);
-                if (decision == MatchDecision.Rejected)
-                    return new SolidColorBrush(Colors.OrangeRed);
-            }
-            return new SolidColorBrush(Colors.Gray);
+            var (key, fallback) = ThemeColorFor(status);
+            return lookup(key) as Brush ?? fallback;
         }
+
+        /// <summary>
+        /// Which theme key a state reads, and what to draw when the theme does not define it. The
+        /// fallbacks are a safety net, not the design: they are the colours this dialog used to insist on.
+        /// </summary>
+        internal static (string Key, Brush Fallback) ThemeColorFor(VrModReviewRowStatus status)
+            => status switch
+            {
+                // A saved accept is the outcome the whole dialog exists to produce.
+                VrModReviewRowStatus.Accepted => ("PositiveRatingBrush", Brushes.Green),
+                // A rejection is a settled "no", not a fault - but the negative slot is where a theme
+                // puts "this was declined", and it stays legible in light and dark alike.
+                VrModReviewRowStatus.Rejected => ("NegativeRatingBrush", Brushes.OrangeRed),
+                // Pending and the block states carry nothing that deserves a colour: the block states
+                // because a block removes nothing and demands nothing, Pending because it is a question.
+                _ => ("TextBrushDarker", Brushes.Gray),
+            };
 
         /// <summary>
         /// Not implemented (this converter is one-way only).
         /// </summary>
-        public object ConvertBack(object value, System.Type targetType, object parameter, System.Globalization.CultureInfo culture)
+        public object ConvertBack(object? value, Type? targetType, object? parameter, CultureInfo? culture)
         {
             throw new System.NotImplementedException();
         }

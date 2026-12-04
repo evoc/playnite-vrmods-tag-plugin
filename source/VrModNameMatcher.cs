@@ -722,6 +722,73 @@ namespace Playnite.VRMods
         }
 
         /// <summary>
+        /// Mod-level block key: "sourceId||sourceGame" — the mod half of
+        /// <see cref="MakeDecisionKey"/> and nothing else. A block says "this listing is not offered to
+        /// me", which names no game, so it must not be a decision key with a made-up game tail.
+        ///
+        /// The identity part is the same component a decision key uses
+        /// (<see cref="VrModEntry.DecisionKeyComponent"/>: Steam App ID, else listing URL, else name),
+        /// which is what makes "blocked" and "decided" agree about which listing they talk about, and
+        /// lets both survive a rename on the source.
+        /// </summary>
+        /// <param name="sourceId">The source's id (a Guid string; it never contains the separator).</param>
+        /// <param name="sourceGameIdentity">The listing's identity component, not its display name.</param>
+        /// <returns>A unique block key.</returns>
+        public static string MakeBlockKey(string sourceId, string sourceGameIdentity)
+            => $"{sourceId}{DecisionKeySeparator}{sourceGameIdentity}";
+
+        /// <summary>
+        /// The source half of a block key, split from the <em>left</em> — the mirror of
+        /// <see cref="TryGetDecisionGameId"/>, which splits a decision key from the right. Only the
+        /// source is safe to take from the left: it is a Guid string, while the identity half is a
+        /// Steam App ID, a page path or a listing title, any of which may contain "||". Used by
+        /// auto-expiry, which needs to group stored blocks by the source that would have offered them.
+        /// </summary>
+        /// <param name="key">A block key as built by <see cref="MakeBlockKey"/>.</param>
+        /// <param name="sourceId">The source the block belongs to, or null.</param>
+        /// <param name="sourceGameIdentity">The listing identity half, or null.</param>
+        /// <returns>True when the key is well formed.</returns>
+        public static bool TrySplitBlockKey(string? key, out string? sourceId, out string? sourceGameIdentity)
+        {
+            sourceId = null;
+            sourceGameIdentity = null;
+            if (string.IsNullOrEmpty(key))
+                return false;
+
+            var first = key!.IndexOf(DecisionKeySeparator, StringComparison.Ordinal);
+            if (first <= 0 || first == key.Length - DecisionKeySeparator.Length)
+                return false;
+
+            sourceId = key.Substring(0, first);
+            sourceGameIdentity = key.Substring(first + DecisionKeySeparator.Length);
+            return true;
+        }
+
+        /// <summary>
+        /// The block key a decision key belongs to: the same key with its "||{gameId:D}" tail removed.
+        /// Cut from the right for the reason <see cref="TryGetDecisionGameId"/> gives: the game half is
+        /// the only part with a fixed shape, so it is the only safe place to cut. Lets a caller that has
+        /// a row's <c>DecisionKey</c> (the review grid) ask whether that mapping's listing is blocked
+        /// without re-deriving the listing's identity from the entry.
+        /// </summary>
+        /// <param name="decisionKey">A key as built by <see cref="MakeDecisionKey"/>.</param>
+        /// <returns>The block key, or null when the argument is not a decision key.</returns>
+        public static string? BlockKeyOfDecisionKey(string? decisionKey)
+        {
+            if (string.IsNullOrEmpty(decisionKey))
+                return null;
+
+            var last = decisionKey!.LastIndexOf(DecisionKeySeparator, StringComparison.Ordinal);
+            if (last <= 0)
+                return null;
+
+            if (!Guid.TryParseExact(decisionKey.Substring(last + DecisionKeySeparator.Length), "D", out _))
+                return null;
+
+            return decisionKey.Substring(0, last);
+        }
+
+        /// <summary>
         /// The Playnite game half of a decision key: the last separator-separated part, a Guid written in
         /// "D" form. Read from the END on purpose - the middle part is a Steam App ID, a page path or a
         /// listing title, and a title is free to contain "||", where a split from the left would take the

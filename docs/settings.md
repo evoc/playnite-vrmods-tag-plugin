@@ -14,6 +14,11 @@ group](img/settings.png)
 
 - **Games with VR mods: N** — how many games in
   your library currently carry a `VRMod` tag.
+- **· blocked: N** — how many source listings you blocked with **Block this mod**
+  ([review dialog → Blocking a listing you do not own](review.md#blocking-a-listing-you-do-not-own)).
+  It counts listings, not games, and it is a different kind of number from the one
+  beside it: it says what the sources stopped offering, not what your library gained.
+  Unblock them from the dialog's **Blocked** status filter.
 - **Full Scan** — checks every enabled source and re-applies what your saved
   decisions back, without a dialog (the fast "update my tags" action). Pairings
   you never decided are not applied by it; they wait in the review dialog. When
@@ -41,6 +46,7 @@ One row per data source:
 | **Last scan** | Health and time of the last scan. Green = healthy, orange = "No data" (the source answered normally but listed nothing), red = failed (a network error — timeout, DNS, refused connection — or the source returned an HTTP error status such as 404 or 503), gray = **Never scanned** (no scan has run in this Playnite session yet — e.g. an opt-in source that is still disabled). Hover the value for the full status. |
 | **Lists** | How many games the source lists. |
 | **Matched** | How many games have an *accepted* match from this source (pending and rejected don't count). |
+| **Blocked** | How many of this source's listings you blocked with **Block this mod**. They are still counted in **Lists** — a block changes what the plugin offers, not what the source publishes — and they stop offering suggestions from the next scan. A blocked listing the source no longer offers disappears from this column by itself, on the next scan that reads the source successfully. |
 | **Log** | A **Last run** button that opens a small dialog with this source's last scan: when it ran, the result (green = success, orange = "No data", red = failed — with the failure reason on the line directly below it: HTTP status code with its text (e.g. "HTTP 404 (Not Found)"), "request timed out after 30 s", or the socket error; transient failures — a refused or reset connection, a timeout, or HTTP 5xx / 429 — are retried automatically, up to 3 attempts with a short pause, each one recorded in the debug log, and a failure that still persists after all of them is named as such in the error line ("… (still failing after 3 attempts)")), how many entries it listed, how many of those carry tags / a source deep link (what the run *found*, independent of matching and apply), and a multiline, selectable **debug log** of the run (every web request with its HTTP status, per-game extraction problems, and what the apply phase actually applied — 0/0 when nothing was). Log and error are selectable so you can copy them. The data is in-memory, so it resets when Playnite restarts (a failed source re-fails on the next scan). A source with no scan yet in this session opens a short dialog that says so — "This source has not been scanned yet" — instead of a window with nothing in it. |
 
 A source that fails (red) never takes other tags down with

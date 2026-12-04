@@ -90,7 +90,7 @@ namespace Playnite.VRMods
                     resultFallback = Brushes.Green;
                 }
                 ResultText.Text = result;
-                ResultText.Foreground = ThemeBrush(resultBrushKey, resultFallback);
+                ResultText.Foreground = ThemeBrushes.Find(resultBrushKey, resultFallback);
                 EntriesText.Text = lastRun.LastEntryCount.ToString(CultureInfo.CurrentCulture);
                 // "found" is the source-side count (what this run's entries carry); the
                 // bracketed "applied" is the apply-side count (what was actually applied/
@@ -118,7 +118,7 @@ namespace Playnite.VRMods
                 if (!lastRun.LastResult && !string.IsNullOrEmpty(lastRun.LastError))
                 {
                     ErrorText.Text = lastRun.LastError;
-                    ErrorText.Foreground = ThemeBrush("NegativeRatingBrush", Brushes.Red);
+                    ErrorText.Foreground = ThemeBrushes.Find("NegativeRatingBrush", Brushes.Red);
                     ErrorText.Visibility = Visibility.Visible;
                 }
                 else
@@ -146,23 +146,6 @@ namespace Playnite.VRMods
         private void CloseButton_Click(object sender, RoutedEventArgs e)
         {
             Close();
-        }
-
-        /// <summary>
-        /// Resolves a Playnite theme brush by resource key so the result color tracks the active
-        /// theme (same keys the settings grid's ErrorToBrushConverter uses). Falls back to
-        /// <paramref name="fallback"/> when the key is unavailable (no application, or the theme
-        /// doesn't define the key — e.g. unit tests running without a theme).
-        /// </summary>
-        /// <param name="key">The theme resource key (e.g. "PositiveRatingBrush").</param>
-        /// <param name="fallback">Static brush returned when the key is unavailable.</param>
-        /// <returns>The theme brush, or the fallback.</returns>
-        private static Brush ThemeBrush(string key, Brush fallback)
-        {
-            var app = Application.Current;
-            if (app != null && app.TryFindResource(key) is Brush brush)
-                return brush;
-            return fallback;
         }
     }
 }

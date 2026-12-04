@@ -225,8 +225,8 @@ namespace PlayniteVRMods.Tests.Unit
             var accepted = Make("UeVR", "Skyrim", "Skyrim SE", "UEVR");
             accepted.Status = MatchDecision.Accepted;
 
-            Assert.That(VrModReviewDialog.MatchStatusFilter(pending, new MatchDecision[0]), Is.True);
-            Assert.That(VrModReviewDialog.MatchStatusFilter(accepted, new MatchDecision[0]), Is.True);
+            Assert.That(VrModReviewDialog.MatchStatusFilter(pending, new VrModReviewRowStatus[0]), Is.True);
+            Assert.That(VrModReviewDialog.MatchStatusFilter(accepted, new VrModReviewRowStatus[0]), Is.True);
         }
 
         [Test]
@@ -238,7 +238,7 @@ namespace PlayniteVRMods.Tests.Unit
             var rejected = Make("UeVR", "Skyrim", "Skyrim SE", "UEVR");
             rejected.Status = MatchDecision.Rejected;
 
-            var filter = new[] { MatchDecision.Pending };
+            var filter = new[] { VrModReviewRowStatus.Pending };
             Assert.That(VrModReviewDialog.MatchStatusFilter(pending, filter), Is.True);
             Assert.That(VrModReviewDialog.MatchStatusFilter(accepted, filter), Is.False);
             Assert.That(VrModReviewDialog.MatchStatusFilter(rejected, filter), Is.False);
@@ -254,10 +254,63 @@ namespace PlayniteVRMods.Tests.Unit
             rejected.Status = MatchDecision.Rejected;
 
             // Pending + Rejected selected: both visible, accepted hidden.
-            var filter = new[] { MatchDecision.Pending, MatchDecision.Rejected };
+            var filter = new[] { VrModReviewRowStatus.Pending, VrModReviewRowStatus.Rejected };
             Assert.That(VrModReviewDialog.MatchStatusFilter(pending, filter), Is.True);
             Assert.That(VrModReviewDialog.MatchStatusFilter(accepted, filter), Is.False);
             Assert.That(VrModReviewDialog.MatchStatusFilter(rejected, filter), Is.True);
+        }
+
+        /// <summary>
+        /// A blocked listing is its own filter value, and a block row is NOT caught by "Pending" - the
+        /// decision behind a block row is a meaningless Pending, and a user filtering for rows to look at
+        /// must not get the rows he already finished with. Same reason Blocked sorts last.
+        ///
+        /// The filter answers with the listing's line AND the pairings hanging off it: he came to look at
+        /// what he blocked, and a pairing his block left in the library is part of that. It stays hidden
+        /// under the other statuses' own answers only insofar as it is not one of them - select Accepted
+        /// and it shows, because that is still what it is.
+        /// </summary>
+        [Test]
+        public void StatusFilter_BlockedRowsAreFilteredByBlockedOnly()
+        {
+            var blocked = Make("UeVR", "BoneWorks (UEVR Profile)", "", "");
+            blocked.IsBlockRow = true;
+            blocked.BlockState = VrModBlockRowState.Blocked;
+            var unblocked = Make("UeVR", "Resident Evil 4 (UEVR)", "", "");
+            unblocked.IsBlockRow = true;
+            unblocked.BlockState = VrModBlockRowState.Unblocked;
+            var pending = Make("UeVR", "Skyrim", "Skyrim SE", "UEVR");
+
+            // The pairing a block leaves behind: it reads Saved, and it belongs to a blocked listing.
+            var pairingOfBlocked = Make("UeVR", "Boneworks", "Boneworks", "Full Motion Controls");
+            pairingOfBlocked.Status = MatchDecision.Accepted;
+            pairingOfBlocked.ListingIsBlocked = true;
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(
+                    VrModReviewDialog.MatchStatusFilter(blocked, new[] { VrModReviewRowStatus.Blocked }),
+                    Is.True);
+                Assert.That(
+                    VrModReviewDialog.MatchStatusFilter(blocked, new[] { VrModReviewRowStatus.Pending }),
+                    Is.False, "a row the user is done with is not a row to review");
+                Assert.That(
+                    VrModReviewDialog.MatchStatusFilter(pending, new[] { VrModReviewRowStatus.Blocked }),
+                    Is.False);
+                Assert.That(
+                    VrModReviewDialog.MatchStatusFilter(pairingOfBlocked, new[] { VrModReviewRowStatus.Blocked }),
+                    Is.True, "the Blocked filter shows a block whole: its line and its pairings");
+                Assert.That(
+                    VrModReviewDialog.MatchStatusFilter(pairingOfBlocked, new[] { VrModReviewRowStatus.Accepted }),
+                    Is.True, "and it is still an accepted pairing wherever else it turns up");
+                Assert.That(
+                    VrModReviewDialog.MatchStatusFilter(unblocked, new[] { VrModReviewRowStatus.Unblocked }),
+                    Is.True);
+                Assert.That(
+                    VrModReviewDialog.MatchStatusFilter(
+                        unblocked, new[] { VrModReviewRowStatus.Blocked, VrModReviewRowStatus.Unblocked }),
+                    Is.True, "both block states together, as the menu offers them");
+            });
         }
     }
 }

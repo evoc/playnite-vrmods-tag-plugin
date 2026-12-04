@@ -451,6 +451,13 @@ namespace Playnite.VRMods
         private Dictionary<string, string> Timestamps() => _decisionTimestamps ??= new();
         private Dictionary<string, string> TagsByDecision() => _sourceTagsByDecision ??= new();
 
+        // The block list lives under the same monitor and the same publication rule as the three
+        // decision maps, because it is written from the same two threads (the review dialog on the UI
+        // thread, auto-expiry on a scan thread) and read by the same settings-save walker. A separate
+        // lock would buy nothing and would let a Reset read the decisions under one lock and the
+        // blocks under the other.
+        private Dictionary<string, string> Blocks() => _blockedListings ??= new();
+
         /// <summary>
         /// A private clone of a published map, for a writer to mutate. No other reference exists to
         /// the clone until <see cref="Publish"/> swaps it in, so a mutation can never overlap a read.
@@ -477,6 +484,15 @@ namespace Playnite.VRMods
             }
             if (timestamps != null) _decisionTimestamps = timestamps;
             if (tags != null) _sourceTagsByDecision = tags;
+        }
+
+        /// <summary>
+        /// Publishes a cloned block list; null means "this write did not change it". Same rule as
+        /// <see cref="Publish"/>: call only while holding <see cref="_decisionSync"/>.
+        /// </summary>
+        private void PublishBlocks(Dictionary<string, string> blocks)
+        {
+            _blockedListings = blocks;
         }
 
         /// <summary>
@@ -673,6 +689,37 @@ namespace Playnite.VRMods
         {
             get => _sourceTagsByDecision ??= new();
             set => _sourceTagsByDecision = value;
+        }
+
+        private Dictionary<string, string> _blockedListings = new();
+
+        /// <summary>
+        /// Listings the user has blocked: "this source entry is not offered to me any more".
+        ///
+        /// Key: <c>{sourceId}||{identity}</c> — the mod half of a decision key, i.e.
+        /// <see cref="VrModEntry.DecisionKeyComponent"/> (Steam App ID, else listing URL, else name),
+        /// built by <see cref="VrModNameMatcher.MakeBlockKey"/>. Deliberately the same identity a
+        /// decision uses, so a listing that is re-titled on the site keeps the block the user placed
+        /// on it, and so both a block and a decision can be found from one listing.
+        ///
+        /// Value: ISO 8601 UTC, when the block was saved. One field carries both facts (present =
+        /// blocked, value = since when) for the same reason <see cref="DecisionTimestamps"/> exists
+        /// in its shape: the review grid's "Saved at" column and its time filter then mean the same
+        /// thing for a blocked row as for a decided one.
+        ///
+        /// This is NOT a decision. A decision is about one (listing, game) pairing and is disposable
+        /// (<see cref="ClearDecisionsForGame"/>, <see cref="ClearAllDecisions"/>); a block is about a
+        /// listing and suppresses the pairings that would otherwise be offered. It is serialized, and
+        /// older plugin versions ignore it (they simply keep suggesting, which is the state before
+        /// this feature).
+        ///
+        /// Published copy-on-write like the decision maps; the getter initializing the dictionary when
+        /// null is what lets deserialization populate the live instance.
+        /// </summary>
+        public Dictionary<string, string> BlockedListings
+        {
+            get => _blockedListings ??= new();
+            set => _blockedListings = value;
         }
 
 
@@ -926,6 +973,12 @@ namespace Playnite.VRMods
                     new Dictionary<string, string>(),
                     new Dictionary<string, string>(),
                     new Dictionary<string, string>());
+
+                // Blocks go with them: "Reset all decisions" is the user
+                // saying "ask me again about everything", and a block is precisely an instruction not
+                // to be asked. A user who wants his blocks back after a reset has to re-place them —
+                // the same consequence he accepts for every decision he reset.
+                PublishBlocks(new Dictionary<string, string>());
             }
         }
 
@@ -1464,6 +1517,144 @@ namespace Playnite.VRMods
             }
         }
 
+        /// <summary>
+        /// Guards the block-shaped entry points. A block key cannot be empty
+        /// (<see cref="VrModNameMatcher.MakeBlockKey"/> always carries a source and an identity), so
+        /// an empty one here means a caller built it by hand — storing under "" would file the block
+        /// where no lookup can find it, and worse, a lookup with an empty key would report a real
+        /// listing as blocked.
+        /// </summary>
+        private static string RequireBlockKey(string key)
+        {
+            if (string.IsNullOrEmpty(key))
+                throw new ArgumentException(
+                    "A block key must be built by VrModNameMatcher.MakeBlockKey; an empty key is unreachable.",
+                    nameof(key));
+            return key;
+        }
+
+        /// <summary>
+        /// Whether this listing is blocked. Questions about listings are asked on the hot path of a
+        /// scan, so an unbuildable (empty) key answers "not blocked" rather than throwing: a listing
+        /// with no identity is not a listing anyone could have blocked. Explicit writes go through
+        /// <see cref="SetListingBlocked"/>, which does require a key.
+        /// </summary>
+        public bool IsListingBlocked(string? blockKey)
+        {
+            if (string.IsNullOrEmpty(blockKey))
+                return false;
+            lock (_decisionSync)
+                return Blocks().ContainsKey(blockKey!);
+        }
+
+        /// <summary>
+        /// The blocked keys as a snapshot. A scan or a dialog tests membership against this while it
+        /// works instead of enumerating the live map, which a scan thread (auto-expiry) or the UI
+        /// thread (a block placed while a dialog is open) may be swapping underneath it.
+        /// </summary>
+        public List<string> GetBlockedKeySnapshot()
+        {
+            lock (_decisionSync)
+                return Blocks().Keys.ToList();
+        }
+
+        /// <summary>
+        /// When this listing was blocked (UTC), or null when it is not blocked or the stored value is
+        /// corrupt. Feeds the review grid's "Saved at" column for a blocked row.
+        /// </summary>
+        public DateTime? GetBlockTimestampUtc(string? blockKey)
+        {
+            if (string.IsNullOrEmpty(blockKey))
+                return null;
+            lock (_decisionSync)
+                return Blocks().TryGetValue(blockKey!, out var stored)
+                    ? TryParseDecisionTimestampUtc(stored)
+                    : null;
+        }
+
+        /// <summary>
+        /// Blocks one listing, recording <paramref name="nowUtc"/> as when. Returns false when it was
+        /// already blocked — the common case, where nothing is cloned and no published instance is
+        /// swapped (see the publication rule on <see cref="MatchDecisions"/>).
+        /// </summary>
+        public bool SetListingBlocked(string blockKey, DateTime nowUtc)
+        {
+            RequireBlockKey(blockKey);
+            lock (_decisionSync)
+            {
+                if (Blocks().ContainsKey(blockKey))
+                    return false;
+
+                var blocks = WritableCopyOf(Blocks());
+                blocks[blockKey] = nowUtc.ToString(DecisionTimestampFormat, CultureInfo.InvariantCulture);
+                PublishBlocks(blocks);
+                return true;
+            }
+        }
+
+        /// <summary>
+        /// Lifts the block on one listing. Returns false when nothing was blocked under that key,
+        /// which also means no published instance is swapped.
+        /// </summary>
+        public bool ClearListingBlocked(string blockKey)
+        {
+            RequireBlockKey(blockKey);
+            lock (_decisionSync)
+            {
+                if (!Blocks().ContainsKey(blockKey))
+                    return false;
+
+                var blocks = WritableCopyOf(Blocks());
+                blocks.Remove(blockKey);
+                PublishBlocks(blocks);
+                return true;
+            }
+        }
+
+        /// <summary>
+        /// How many blocked listings belong to one source - the Sources grid's <em>Blocked</em> column.
+        ///
+        /// The source half is split with <see cref="VrModNameMatcher.TrySplitBlockKey"/>, which takes it
+        /// from the LEFT: the identity half is a Steam App ID, a page path or a listing title, any of which
+        /// can itself contain the separator. A malformed key belongs to no source, so it is skipped rather
+        /// than counted somewhere wrong. Source ids are compared as the rest of this UI compares them -
+        /// case-insensitively. A blank source answers 0 instead of throwing: this feeds a grid cell.
+        /// </summary>
+        public int CountBlockedListingsForSource(string? sourceId)
+        {
+            if (string.IsNullOrWhiteSpace(sourceId))
+                return 0;
+
+            var count = 0;
+            lock (_decisionSync)
+            {
+                foreach (var key in Blocks().Keys)
+                {
+                    if (VrModNameMatcher.TrySplitBlockKey(key, out var keySource, out _)
+                        && string.Equals(keySource, sourceId, StringComparison.OrdinalIgnoreCase))
+                    {
+                        count++;
+                    }
+                }
+            }
+
+            return count;
+        }
+
+        /// <summary>
+        /// How many listings are blocked. For the settings page's blocked count; it counts blocks,
+        /// not rows, so a listing the sources stopped offering is counted until auto-expiry removes it
+        /// during the next authoritative fetch.
+        /// </summary>
+        public int BlockedListingCount
+        {
+            get
+            {
+                lock (_decisionSync)
+                    return Blocks().Count;
+            }
+        }
+
         private static DateTime? TryParseDecisionTimestampUtc(string? value)
         {
             if (string.IsNullOrEmpty(value))
@@ -1640,6 +1831,20 @@ namespace Playnite.VRMods
             get => _acceptedCount;
             private set => SetValue(ref _acceptedCount, value);
         }
+
+        /// <summary>
+        /// Number of listings the user blocked with "Block this mod".
+        /// Drives the blocked statistic beside "Games with VR mods". Counts stored blocks, not entries -
+        /// a blocked listing is still listed by its source, so this number and <see cref="AcceptedCount"/>
+        /// measure different things and are not two halves of a total.
+        /// </summary>
+        public int BlockedCount
+        {
+            get => _blockedCount;
+            private set => SetValue(ref _blockedCount, value);
+        }
+
+        private int _blockedCount;
 
         /// <summary>
         /// Command for the "Full Scan" button: runs a full scan with no dialog. It writes what the
@@ -2095,6 +2300,11 @@ namespace Playnite.VRMods
                     accepted++;
             }
             AcceptedCount = accepted;
+            // The blocked total is not a decision counter in the same sense (a block silences an offer,
+            // it decides nothing about a game), but it belongs to the same refresh: it changes when the
+            // review dialog saves or when a reset clears everything, and those are the two moments this
+            // method is already called for.
+            BlockedCount = Settings.BlockedListingCount;
         }
 
         /// <summary>

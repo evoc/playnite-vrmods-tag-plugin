@@ -651,7 +651,7 @@ namespace PlayniteVRMods.Tests.Unit
             var rows = _service.BuildReviewMatchesFromCache();
 
             Assert.That(rows, Is.Not.Null);
-            var forMorrowind = rows!.Where(r => r.PlayniteGame.Id == morrowind.Id).ToList();
+            var forMorrowind = rows!.Where(r => r.PlayniteGame?.Id == morrowind.Id).ToList();
             Assert.That(forMorrowind, Has.Count.EqualTo(1), "one row for the pairing, not a match row and a suggestion row");
             var row = forMorrowind[0];
             Assert.That(row.IsSuggestion, Is.True, "the pairing has to reach the dialog a person can decide in");
@@ -664,7 +664,7 @@ namespace PlayniteVRMods.Tests.Unit
             Assert.That(row.TagsChanged, Is.False);
 
             // An ordinary match row is not labelled Suggested and carries no reason.
-            var ordinary = rows.Single(r => !r.IsSuggestion && r.PlayniteGame.Id == skyrim.Id);
+            var ordinary = rows.Single(r => !r.IsSuggestion && r.PlayniteGame?.Id == skyrim.Id);
             Assert.That(ordinary.DisplayStatusText, Is.Not.EqualTo("Suggested"));
             Assert.That(ordinary.ReasonTooltip, Is.Null);
         }
@@ -693,7 +693,7 @@ namespace PlayniteVRMods.Tests.Unit
                 Assert.That(candidate.CandidateTotal, Is.EqualTo(2));
                 Assert.That(candidate.ReasonTooltip, Does.Contain($"candidate {candidate.CandidateRank} of 2"));
             }
-            Assert.That(candidates[0].PlayniteGame.Name, Is.EqualTo("Alpha Beta Eternity"),
+            Assert.That(candidates[0].PlayniteGame?.Name, Is.EqualTo("Alpha Beta Eternity"),
                 "rank 1 is the pairing the evidence puts first, not the first row the grid happens to show");
         }
 

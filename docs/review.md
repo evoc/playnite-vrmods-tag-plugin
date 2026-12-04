@@ -26,7 +26,7 @@ suggested matches are right. You open it:
 | **Source Entry** | The entry in that source's listing. |
 | **Game** | The game in your library the entry matched. When the same title is in your library more than once (for example imported from Steam and from Epic), each import is its own row, shown with its store name in brackets. |
 | **Score** | Match confidence — 1.00 means the plugin is certain about the pairing: either the two names match exactly (accepted by default), or the listing and the game publish the same Steam App ID (shown as **Pending** for you to decide — see "Matches by Steam App ID"). |
-| **Saved at** | When the current decision was saved. Hidden by default — enable it via the **Columns…** menu. |
+| **Saved at** | When the state this row reports was saved: a pairing's decision, or — on a blocked listing's own line — the day you blocked it. Hidden by default — enable it via the **Columns…** menu. |
 | **Tags** | The tags the game gets when you accept: the `VRMod` umbrella tag plus the category tags. Italic with an "↑" marker when the source's tags changed since you last accepted. |
 | **Changed** | Flagged when the source's tags changed since your last acceptance (for example, 6DOF support added to the listing later). Tick **Changed only** to filter to just those rows. |
 | **Link to Mod** | The "↗" button opens the mod page for that entry in your browser. |
@@ -93,8 +93,9 @@ with no Steam link, match by name exactly as they always did.
 ## Making decisions
 
 - **Double-click a row** to cycle its status: Pending → Accepted → Rejected.
-- **Right-click a row** for a quick menu:
-  **Accept**, **Reject**, **Set to Pending**.
+- **Right-click a row** for the row menu:
+  **Accept**, **Reject**, **Set to Pending**, and **Block this mod** (or
+  **Unblock**, on a row that is already blocked).
 
   ![The row menu](img/row-menu.png)
 - **Keyboard** (with the list focused): **Enter** accepts the
@@ -157,8 +158,8 @@ minimized, maximized, and resized from the edges.
 - **Filter** box — text filter over the list.
 - **Time** filter — All times / Last hour / Last day / Last week / Last month.
 - **Status** filter — show only rows with the chosen decision.
-  The dropdown lists **Pending** / **Accepted** / **Rejected**
-  (tick several for a union); **Pending only** and **Show all** are
+  The dropdown lists **Pending** / **Accepted** / **Rejected** / **Blocked** /
+  **Unblocked** (tick several for a union); **Pending only** and **Show all** are
   one-click shortcuts. "Status: all" (nothing ticked) shows everything.
 - **Changed only** — show only rows whose
   tags changed since your last acceptance.
@@ -167,6 +168,64 @@ minimized, maximized, and resized from the edges.
   column can be reordered by dragging its header.
 
   ![The Columns menu](img/columns-menu.png)
+
+## Blocking a listing you do not own
+
+A source lists mods for games you will never own, and no amount of rejecting
+changes that: the listing is still there next scan. **Block this mod** is the
+stronger answer — it tells the plugin to stop offering that listing, and the
+answer is remembered until you lift it or the source stops publishing it.
+
+- **It is about the listing, not the game.** A block belongs to one source's
+  listing. The same game listed by another source is untouched.
+- **It applies from the next scan**, not while the dialog is open — a scan
+  decides what is offered, and this dialog shows the result of the last one.
+  Save closes the dialog; `extensions.log` records what will change on the next
+  run. Nothing flickers in the grid, because nothing has changed yet.
+- **It removes no tags and no links.** A block says "stop offering this", not
+  "take what you already applied back". If you also want the pairing taken off,
+  the row menu's **Block this mod** asks — only in that case, and only about the
+  rows you selected: it offers to revert the accepted mapping as well, which is
+  what removes the tags and link. ([Tags & data sources → How a tag comes off
+  again](tags.md#how-a-tag-comes-off-again).)
+
+  ![Blocking asks before removing tags](img/block-confirm.png)
+- **A block is not blind.** A blocked listing keeps offering a pairing when
+  the pairing carries exact evidence that it is the same product — the same
+  name, or a shared Steam App ID. New information outranks an old guess; you
+  can still reject it row by row. A merely-similar score is not information,
+  and that is what a block silences.
+- **A blocked listing gets a line of its own**, and its pairings keep
+  theirs. The listing's line reads **Blocked** in the theme's muted colour,
+  carries the day you blocked it in **Saved at**, and is what **Unblock**
+  lifts. Under it, a pairing that survived the block reads what it decided —
+  *Saved*, *Pending* — with the day it was decided. Two facts, two lines: one
+  status cell can only say one thing, and while the block shared a line with
+  the pairing it was neither visible nor reachable to undo.
+- **Every route to the grid shows them** — the full review, and **Check this
+  game for VR mods…** from a game's own menu alike. That per-game dialog is
+  narrowed to the games you selected, and a blocked listing shows its line
+  there whenever one of its pairings survived the narrowing; a block for a
+  listing none of those games touches stays in the full review, where it
+  belongs.
+- **Blocked lines follow the sort you pick.** Sort by **Source entry**, by
+  game or by date and they sit wherever their own text puts them, mixed in
+  with everything else. Only the default order — and clicking **Status** —
+  groups rows by state, and there **Blocked** comes last, under the rows still
+  waiting for you. The **Status** filter answers **Blocked** with the
+  listing's line *and* the pairings under it: that is the pair of lines you
+  came to look at.
+
+  ![A blocked listing, its line and its pairing](img/blocked-row.png)
+- **Blocks expire on their own** when the source, read successfully, no longer
+  offers the listing. Blocking a mod that left the catalogue is a block with
+  nothing to block. A source that failed to load, or that is disabled, proves
+  nothing and expires nothing.
+- **Reset all decisions clears your blocks too.** That action means "ask me about
+  everything again", and a block is an instruction not to be asked.
+
+Blocked listings are counted on the [settings page](settings.md#sources) — in
+total, and per source.
 
 ## Reset all decisions
 

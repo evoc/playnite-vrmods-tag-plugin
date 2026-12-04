@@ -6,6 +6,52 @@ using System.Globalization;
 namespace Playnite.VRMods
 {
     /// <summary>
+    /// What the review grid's Status column can say. It is the stored
+    /// <see cref="MatchDecision"/> plus the two states a blocked listing shows as - and it is a
+    /// separate enum on purpose, because <see cref="MatchDecision"/> is what gets written to the
+    /// plugin's JSON as a statement about one (listing, game) pairing.
+    ///
+    /// A block is not such a statement: the whole point of it is that no pairing is involved, and the
+    /// decision store is disposable by design (a reset, a game dropping out). So <see cref="Blocked"/>
+    /// and <see cref="Unblocked"/> exist for the grid - the status text, the filter menu, the sort
+    /// order - and appear nowhere in the decision store, the decision keys, or the apply path.
+    /// </summary>
+    public enum VrModReviewRowStatus
+    {
+        /// <summary>A fit the rules are confident about that nobody has confirmed yet.</summary>
+        Pending,
+
+        /// <summary>The user said this listing is not this game.</summary>
+        Rejected,
+
+        /// <summary>The user said this listing is this game.</summary>
+        Accepted,
+
+        /// <summary>The listing is blocked: it is offered to no game, and none is named.</summary>
+        Blocked,
+
+        /// <summary>A saved block the user has lifted, waiting for the next scan to offer the listing.</summary>
+        Unblocked,
+    }
+
+    /// <summary>
+    /// A row's block axis: <see cref="None"/> on an ordinary mapping row, otherwise this row is a view
+    /// onto one entry of <see cref="VrModTagSettings.BlockedListings"/>. Orthogonal to
+    /// <see cref="MatchDecision"/>, never stored in it.
+    /// </summary>
+    public enum VrModBlockRowState
+    {
+        /// <summary>An ordinary (listing, game) row.</summary>
+        None,
+
+        /// <summary>The listing is blocked.</summary>
+        Blocked,
+
+        /// <summary>The block was lifted in this session; the listing returns after the next scan.</summary>
+        Unblocked,
+    }
+
+    /// <summary>
     /// Data model for a single match entry in the review dialog.
     ///
     /// This class holds all information needed to display and process a match
@@ -60,6 +106,10 @@ namespace Playnite.VRMods
                 PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(DisplayStatusText)));
                 PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsUnsaved)));
                 PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(SavedAtDisplay)));
+                // The grid filters and sorts on these two, so a row whose status changed may move in the
+                // grid and must leave or enter the Status filter - which is what these notify for.
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(RowStatus)));
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(StatusSortRank)));
             }
         }
 
@@ -92,8 +142,15 @@ namespace Playnite.VRMods
         /// </summary>
         public string? SourceUrl { get; set; }
 
-        /// <summary>Reference to the Playnite game object for this match.</summary>
-        public Playnite.SDK.Models.Game PlayniteGame { get; set; } = null!;
+        /// <summary>
+        /// The Playnite game this row maps its listing to. <see langword="null"/> on a block row
+        /// (<see cref="IsBlockRow"/>): a blocked listing names no game, which is the fact the user
+        /// asserted, so there is no game to invent and no fake one to hand to the rest of the plugin.
+        /// Every path that walks rows and writes to the library (accept, reject, deep link, the
+        /// duplicate-name pass) has to answer "which kind of row is this" before reading it - the
+        /// compiler asks, and answering with <c>!</c> is the bug.
+        /// </summary>
+        public Playnite.SDK.Models.Game? PlayniteGame { get; set; }
 
         /// <summary>
         /// The display text for the game in the review grid. Equals <see cref="PlayniteGame"/>'s
@@ -268,27 +325,23 @@ namespace Playnite.VRMods
 
         /// <summary>
         /// Sort rank for the decision status, in review priority order: Pending (0) first,
-        /// Rejected (1) next, Accepted (2) last. This is what the review dialog's default
-        /// (primary) sort orders by ascending — "pending first, accepted last". It is a
-        /// separate property from <see cref="Status"/> because the enum declaration order
-        /// (Pending, Accepted, Rejected) does not match the desired review order (Accepted
-        /// must sort last, not Rejected).
+        /// Rejected (1) next, Accepted (2) last, and the block states (3, 4) after all of them - a
+        /// blocked listing asks nothing of the user, so it belongs at the bottom of a grid he is
+        /// working through. This is what the review dialog's default (primary) sort orders by
+        /// ascending - "pending first, accepted last". It is a separate property from
+        /// <see cref="Status"/> because the enum declaration order (Pending, Accepted, Rejected) does
+        /// not match the desired review order (Accepted must sort last, not Rejected), and because it
+        /// ranks on <see cref="RowStatus"/>, which is wider than the decision.
         /// </summary>
         public int StatusSortRank
-        {
-            get
+            => RowStatus switch
             {
-                switch (Status)
-                {
-                    case MatchDecision.Accepted:
-                        return 2;
-                    case MatchDecision.Rejected:
-                        return 1;
-                    default: // Pending
-                        return 0;
-                }
-            }
-        }
+                VrModReviewRowStatus.Rejected => 1,
+                VrModReviewRowStatus.Accepted => 2,
+                VrModReviewRowStatus.Blocked => 3,
+                VrModReviewRowStatus.Unblocked => 4,
+                _ => 0,
+            };
 
         /// <summary>
         /// This match's OWN tag names (the ones it contribute beyond the umbrella): one category
@@ -351,6 +404,129 @@ namespace Playnite.VRMods
         /// </summary>
         public DateTime? SavedAtUtc { get; internal set; }
 
+        private VrModBlockRowState _blockState = VrModBlockRowState.None;
+
+        /// <summary>
+        /// This row's block axis. <see cref="VrModBlockRowState.None"/> on every ordinary mapping row;
+        /// otherwise this row is a view onto one entry of
+        /// <see cref="VrModTagSettings.BlockedListings"/>.
+        ///
+        /// The block list is the source of truth, and the row is how the grid shows an entry of it so
+        /// the user can see a block, filter to it, and undo it. A block row carries no game
+        /// (<see cref="PlayniteGame"/> is null) and no decision key (empty), which is why the accept /
+        /// reject / save paths ask <see cref="IsBlockRow"/> rather than trusting a status.
+        /// </summary>
+        public VrModBlockRowState BlockState
+        {
+            get => _blockState;
+            set
+            {
+                if (_blockState == value)
+                    return;
+                _blockState = value;
+                foreach (var name in new[]
+                {
+                    nameof(BlockState), nameof(IsBlockRow), nameof(RowStatus),
+                    nameof(DisplayStatusText), nameof(IsUnsaved), nameof(SavedAtDisplay),
+                    nameof(SavedAtSortKey), nameof(StatusSortRank),
+                })
+                {
+                    PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
+                }
+            }
+        }
+
+        /// <summary>
+        /// True when this row is a listing's block standing on its own rather than a (listing, game)
+        /// mapping: the one test every library-writing path asks before touching
+        /// <see cref="PlayniteGame"/> or <see cref="DecisionKey"/>.
+        ///
+        /// It is also what decides which axis the row DISPLAYS: a block row speaks the block axis
+        /// (Blocked / Unblocked, and the day of the block), a mapping row speaks the decision axis
+        /// (Saved / Rejected / Pending, and the day of the decision). One status cell cannot carry both
+        /// states, and a listing that is blocked and still has a pairing has two states - which is why it
+        /// gets two rows and each row says one thing.
+        ///
+        /// Set by whoever builds the row, and deliberately NOT inferred from "<see cref="BlockState"/> is
+        /// set": the user can block from a mapping row, which leaves that row the carrier of the pending
+        /// write while the listing's own line stays the place the block is shown. Inferring it from
+        /// <see cref="PlayniteGame"/> being null was tried and is wrong in the other direction: any row
+        /// built without a game would silently become one the plugin refuses to write, and would be
+        /// labelled Blocked on the strength of a missing field.
+        /// </summary>
+        public bool IsBlockRow { get; internal set; }
+
+        /// <summary>
+        /// The listing behind this row is blocked, whether or not this row is where that is shown. Set on
+        /// every mapping row of a blocked listing - including one whose pairing carries exact evidence and
+        /// is still offered - so the <b>Blocked</b> status filter finds the pairing next to the listing's
+        /// own line instead of hiding it.
+        ///
+        /// Nothing about this row's appearance or its saved state depends on it: it is a fact for the
+        /// filter, not a second status.
+        /// </summary>
+        public bool ListingIsBlocked { get; internal set; }
+
+        /// <summary>
+        /// Whether this listing was blocked in the plugin's JSON when the dialog opened - the block-row
+        /// twin of <see cref="PersistedDecision"/>. Comparing it with <see cref="BlockState"/> is what
+        /// separates "Blocked (new)" (still cancellable) from "Blocked" (already saved), and an
+        /// "Unblocked" row that has to be saved from a block placed and lifted in the same session, whose
+        /// row can simply go away.
+        /// </summary>
+        public bool PersistedBlocked { get; internal set; }
+
+        /// <summary>
+        /// When the block this row reports was written to the plugin's JSON (UTC), or <c>null</c> when the
+        /// block was placed in this dialog session and has not been saved.
+        ///
+        /// A separate field from <see cref="SavedAtUtc"/> on purpose. A blocked listing whose accepted
+        /// pairing still exists IS that pairing's row, so its <see cref="SavedAtUtc"/> legitimately holds
+        /// the day the DECISION was saved - a different instant, and the one the live app used to show next
+        /// to a status reading "Blocked". The status column names the state, so the date beside it belongs
+        /// to that state.
+        /// </summary>
+        public DateTime? BlockedAtUtc { get; internal set; }
+
+        /// <summary>
+        /// The key this row's block is stored under, set on a row built FROM the block list.
+        ///
+        /// It travels with the row for the same reason <see cref="DecisionKey"/> does: a block key's mod
+        /// half is the listing's identity (a Steam App ID, else a page path, else its name), while the row
+        /// shows the listing's DISPLAY NAME. Rebuilding a block key from what the grid shows would produce
+        /// a key no stored block matches - so lifting a block would report success while the block stayed
+        /// exactly where it was.
+        /// </summary>
+        public string BlockKey { get; set; } = string.Empty;
+
+        /// <summary>
+        /// The grid's status for this row: the block states on a block row, the stored or live decision on
+        /// every other row. This is what the Status filter tests and what <see cref="StatusSortRank"/>
+        /// orders by. Deliberately not a <see cref="MatchDecision"/> - that enum is what reaches the
+        /// plugin's JSON, and a block is not a decision about a pairing.
+        ///
+        /// Keyed on <see cref="IsBlockRow"/>, not on <see cref="BlockState"/>: a mapping row can carry a
+        /// pending block the user placed from it, and that is a fact about the LISTING, which has its own
+        /// line. The mapping row keeps telling him about the pairing - otherwise blocking one mod would
+        /// appear to unmake every pairing it has, one cell at a time.
+        /// enum is what reaches the plugin's JSON, and a block is not a decision about a pairing.
+        /// </summary>
+        public VrModReviewRowStatus RowStatus
+            => IsBlockRow
+                ? BlockState switch
+                {
+                    VrModBlockRowState.Unblocked => VrModReviewRowStatus.Unblocked,
+                    // A block row exists because its listing is blocked; the only other thing it can
+                    // report is that the user has just lifted that.
+                    _ => VrModReviewRowStatus.Blocked,
+                }
+                : Status switch
+                {
+                    MatchDecision.Accepted => VrModReviewRowStatus.Accepted,
+                    MatchDecision.Rejected => VrModReviewRowStatus.Rejected,
+                    _ => VrModReviewRowStatus.Pending,
+                };
+
         /// <summary>
         /// True when the current <see cref="Status"/> is a decision made in this dialog session
         /// that is not yet the one saved to JSON — i.e. <see cref="Status"/> differs from
@@ -362,6 +538,22 @@ namespace Playnite.VRMods
         {
             get
             {
+                // The block axis first - but only on the row that speaks it. A mapping row carrying a
+                // pending block has its own unsaved question (its decision), and the listing's line next
+                // to it is where "Blocked (new)" belongs.
+                if (IsBlockRow)
+                {
+                    // A block is unsaved when the block axis differs from the JSON: a block placed this
+                    // session, or a saved block being lifted. A block placed and lifted in the same
+                    // session is not "unsaved work" - it is nothing at all, and the dialog drops the row.
+                    return BlockState switch
+                    {
+                        VrModBlockRowState.Blocked => !PersistedBlocked,
+                        VrModBlockRowState.Unblocked => PersistedBlocked,
+                        _ => false,
+                    };
+                }
+
                 if (Status == MatchDecision.Pending)
                     return false;
                 return PersistedDecision != Status;
@@ -380,6 +572,16 @@ namespace Playnite.VRMods
         {
             get
             {
+                if (IsBlockRow)
+                {
+                    // The same new/saved pair the accepted and rejected rows use, because it answers the
+                    // same question: is this still mine to cancel? An unblocked row is always unsaved - a
+                    // lifted block that was saved is simply not blocked any more once the user saves.
+                    return BlockState == VrModBlockRowState.Unblocked
+                        ? "Unblocked"
+                        : IsUnsaved ? "Blocked (new)" : "Blocked";
+                }
+
                 switch (Status)
                 {
                     case MatchDecision.Accepted:
@@ -397,22 +599,64 @@ namespace Playnite.VRMods
         }
 
         /// <summary>
-        /// The text shown in the review dialog's "Saved at" column: when the current decision
-        /// was last saved to JSON (formatted <c>yyyy-MM-dd HH:mm</c>, local time), or "—" when there is no
-        /// saved decision (a pending match, or a decision just made in this session that has not
-        /// been saved yet). Only shows a time when the current decision is the saved one.
+        /// The text shown in the review dialog's "Saved at" column: when the state this row reports was
+        /// last saved to JSON (formatted <c>yyyy-MM-dd HH:mm</c>, local time), or "—" when it has not
+        /// been saved - a pending match, a decision made this session, a block placed this session, or a
+        /// block being lifted.
+        ///
+        /// Which state a row reports is settled by <see cref="IsBlockRow"/>, so the date beside a status
+        /// word always belongs to that word: on the listing's own line it is the day the listing was
+        /// blocked, on a pairing's line the day its decision was saved. Before the two lines were split,
+        /// one row held both instants and printed the one the user had not acted on.
         /// </summary>
         public string SavedAtDisplay
         {
             get
             {
-                if (Status == MatchDecision.Pending || IsUnsaved)
-                    return "—";
-                return SavedAtUtc is { } savedAt
-                    ? savedAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture)
-                    : "—";
+                var savedAt = SavedAtForSort;
+                return savedAt is { } at ? FormatSavedAt(at) : "—";
             }
         }
+
+        /// <summary>
+        /// The date the "Saved at" column shows, as a <see cref="DateTime"/>, or <c>null</c> when the cell
+        /// shows a dash. This is what the column sorts on.
+        ///
+        /// Sorting the formatted text was near-right by luck - an ISO-shaped <c>yyyy-MM-dd HH:mm</c> string
+        /// orders almost like its date - and wrong wherever it was not: the dash sorted as text, and once a
+        /// blocked listing's own date shared the column, block dates would have compared against decision
+        /// dates character by character. Null sorts to one end of the column, which puts the rows that have
+        /// never been saved together, and that is where they belong.
+        /// </summary>
+        public DateTime? SavedAtSortKey => SavedAtForSort;
+
+        /// <summary>
+        /// The one answer both the text and the order of the "Saved at" column need, so the two cannot
+        /// drift apart: which instant this row reports, and only when it has been saved.
+        /// </summary>
+        private DateTime? SavedAtForSort
+        {
+            get
+            {
+                if (IsBlockRow)
+                {
+                    // A lifted block has no date to report (it is no longer blocked); a block placed this
+                    // session has no date YET - it is unsaved, like a decision made in this dialog.
+                    return BlockState == VrModBlockRowState.Unblocked || IsUnsaved
+                        ? null
+                        : BlockedAtUtc;
+                }
+
+                return Status == MatchDecision.Pending || IsUnsaved ? null : SavedAtUtc;
+            }
+        }
+
+        /// <summary>
+        /// One timestamp, one format: every "Saved at" cell in the grid reads the same way whatever axis it
+        /// describes, so the formatting lives here rather than at each branch.
+        /// </summary>
+        private static string FormatSavedAt(DateTime whenUtc)
+            => whenUtc.ToLocalTime().ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture);
 
         /// <summary>
         /// True when the tags this accepted match would apply differ from the set stored when
