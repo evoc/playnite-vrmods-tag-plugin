@@ -67,7 +67,7 @@ namespace Playnite.VRMods
     ///  misclassifies games (see the TEMPORARY FIX note below).
     ///
     /// ──────────────────────────────────────────────────────────────────
-    ///  TEMPORARY FIX (2026-08-30) — replace when the site stabilizes
+    ///  TEMPORARY FIX (2026-08-30) — how this source is read today
     /// ──────────────────────────────────────────────────────────────────
     ///  This parser was rewritten because the live site changed its HTML
     ///  structure (from H2/H3 headings + div.game-card to div.game-item
@@ -79,9 +79,16 @@ namespace Playnite.VRMods
     ///  future intent. If the site adds new tags or changes the tag
     ///  scheme, this mapping will silently misclassify games.
     ///
-    ///  TODO: Coordinate with the RototRobot project to get a stable
-    ///  structured data feed (JSON, CSV, or API) so this parser does
-    ///  not depend on HTML structure.
+    ///  Maintenance model (owner decision, 2026-12-05): the plugin mirrors
+    ///  whatever the site actually serves. No upstream contract is sought and
+    ///  nothing here waits for one. When a site redeploy breaks parsing, the
+    ///  fix is to read the live page again and bring this parser in line with
+    ///  what it emits now - the expectation block above is what makes that
+    ///  work local rather than a rediscovery.
+    ///
+    ///  CLOSED, not deferred: the TODO that used to sit here (arrange a stable
+    ///  structured feed with the RototRobot project) will not happen, and the
+    ///  reactive path costs less than waiting for something nobody owes us.
     /// ──────────────────────────────────────────────────────────────────
     /// </summary>
     public class RototRobotVrModParser : BaseVrModParser
