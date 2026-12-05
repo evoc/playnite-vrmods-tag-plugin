@@ -163,5 +163,10 @@ The **RototRobot** and **UeVR Profiles** parsers are temporary scraping
 implementations over undocumented site structures (HTML `div` structure;
 Firebase Firestore REST with the API key scraped from the site's JS bundle).
 **PCVR Central** also decodes a server-rendered RSC payload (no stable API).
-See the `TEMPORARY FIX` blocks in `source/Parsers/` — replace with stable
-feeds when available; expect breakage on site redeploys.
+See the `TEMPORARY FIX` blocks in `source/Parsers/`; expect breakage on site
+redeploys. This is the agreed maintenance model, **not pending work** (owner,
+2026-12-05): the plugin mirrors whatever the source actually serves, no upstream
+contract is chased or waited for, and when a redeploy breaks a parser the fix is
+to read the live page again and update the parser to what it emits now. The
+expectation block at the top of each parser is what makes that a local edit
+rather than a rediscovery — so do not add TODOs asking a site owner for an API.

@@ -59,7 +59,7 @@ namespace Playnite.VRMods
 
     ///
     /// ──────────────────────────────────────────────────────────────────
-    ///  TEMPORARY FIX (2026-08-30) — replace when a stable API exists
+    ///  TEMPORARY FIX (2026-08-30) — how this source is read today
     /// ──────────────────────────────────────────────────────────────────
     ///  This parser scrapes the Firebase web API key and project ID from the
     ///  site's JS bundle on every fetch. The key is a public Firebase web
@@ -71,8 +71,17 @@ namespace Playnite.VRMods
     ///  change or be restricted by Google at any time. If the site moves
     ///  to an authenticated backend, this parser will need to be rewritten.
     ///
-    ///  TODO: Replace with a stable, versioned API or an official data
-    ///  export from the UeVR team when one becomes available.
+    ///  Maintenance model (owner decision, 2026-12-05): the plugin mirrors
+    ///  whatever the site actually serves. No upstream contract is sought and
+    ///  nothing here waits for one. If Google restricts the endpoint or the
+    ///  team moves to an authenticated backend, the fix is to read what the
+    ///  site does then and rewrite this parser to match - the expectation
+    ///  block above is what makes that work local rather than a rediscovery.
+    ///
+    ///  CLOSED, not deferred: the TODO that used to sit here (wait for a
+    ///  stable, versioned API or an official export from the UeVR team) will
+    ///  not happen, and the reactive path costs less than waiting for
+    ///  something nobody owes us.
     /// ──────────────────────────────────────────────────────────────────
     /// </summary>
     public class UeVrProfilesParser : BaseVrModParser
@@ -86,8 +95,8 @@ namespace Playnite.VRMods
 
         // ── Temporary hardcoded fallbacks (2026-08-30) ──────────────────
         // These values are scraped dynamically from the site's JS bundle
-        // on each fetch. They exist so the parser still works if the site
-        // is briefly unreachable. Remove when a stable API exists.
+        // on each fetch. They exist only so a briefly unreachable site does
+        // not stop a scan; the live bundle always wins when it answers.
         private const string FallbackFirebaseApiKey = "AIzaSyAQYgGp-skpNcm6Mzh5RLADYWnxsr22hRU";
         private const string FallbackProjectId = "uevrprofiles";
 
