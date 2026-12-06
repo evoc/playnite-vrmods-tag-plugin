@@ -15,12 +15,13 @@ page of its own for the game.
   Depth3D, REFramework, and the source's own framework and status
   vocabulary), and a `Link` pointing at the source that published the match — its
   page for that game, or its site when it publishes no page for the game.
-- **Sixteen community sources** — fourteen enabled by default: PCVR Central,
+- **Sixteen community sources** — thirteen enabled by default: PCVR Central,
   MyUEVR, UEVR Hub, UeVR Profiles, PCVR Gamer, RototRobot VRMods-List, PCVR
   Mods Installer Hub, CompoundVR, Mr Survivor VR HUB, UnflatVR, Steam Curator
-  "UEVR Compatibility", Steam Curator "VorpX Games", REFramework, Flat2VR
-  Studios. Two are opt-in and stay out of every scan until you enable
-  them: VorpX, and Luke Ross (R.E.A.L. VR). Each source is individually
+  "UEVR Compatibility", REFramework, Flat2VR Studios. Three are opt-in and
+  stay out of every scan until you enable them: VorpX, Luke Ross (R.E.A.L.
+  VR), and the Steam Curator "VorpX Games" list, which went opt-in on
+  2026-12-06 because it restates VorpX. Each source is individually
   toggleable, and the settings page shows each one's health and last
   result.
 - **Matched by Steam App ID as well as by name** — when a listing and a library

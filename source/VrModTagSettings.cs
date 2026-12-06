@@ -35,7 +35,7 @@ namespace Playnite.VRMods
     /// - EnableCompoundVR: Whether to fetch from the CompoundVR flat-to-VR catalog (default: true)
     /// - EnableUnflatVR: Whether to fetch from the UnflatVR mod directory (default: true)
     /// - EnableSteamCuratorUEVR: Whether to fetch the Steam Curator "UEVR Compatibility" list (default: true)
-    /// - EnableSteamCuratorVorpX: Whether to fetch the Steam Curator "VorpX Games" list (default: true)
+    /// - EnableSteamCuratorVorpX: Whether to fetch the Steam Curator "VorpX Games" list (default: false, opt-in)
     /// - EnableMyUevr: Whether to fetch the MyUEVR profile catalogue (default: true)
     /// - EnableUevrHub: Whether to fetch the UEVR Hub profile repository index (default: true)
     /// - EnablePcvrGamer: Whether to fetch the PCVR Gamer mod hub (default: true)
@@ -313,12 +313,15 @@ namespace Playnite.VRMods
 
         /// <summary>
         /// Whether to fetch VR mod data from the Steam Curator "VorpX Games" list.
-        /// Default: true (enabled).
+        /// Default: false (DISABLED by default — opt in manually).
+        /// Opt-in because it restates the VorpX source beside it: 17 games of its
+        /// 97 listings are ones no other source has, and it is a curator's archive
+        /// rather than a feed (measured 2026-12-05).
         /// Catalog-level coverage over a Steam curator's VorpX-supported games (see
         /// <see cref="SteamCuratorParser"/>); produces the single "VRMod VorpX" tag. Matched by
         /// Steam App ID (the list carries exact App IDs).
         /// </summary>
-        private bool _enableSteamCuratorVorpX = true;
+        private bool _enableSteamCuratorVorpX;
         public bool EnableSteamCuratorVorpX
         {
             get => _enableSteamCuratorVorpX;

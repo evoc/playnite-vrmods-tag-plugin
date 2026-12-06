@@ -1699,7 +1699,7 @@ public class VrModReviewMatchEntry : INotifyPropertyChanged
 | `MrSurvivorHubParser` | `mrsurvivor-installers.com` catalog `<table>` | Mr Survivor | — |
 | `CompoundVrParser` | `compoundvr.com/games/` (flat-to-VR intelligence catalog) | CompoundVR (catalog) | per-game deep link `compoundvr.com/<slug>` |
 | `UnflatVrParser` | `unflatvr.com/steam-library-check/` — the whole catalogue arrives as one inline JSON island in that page | UnflatVR (catalog) + Quest / SteamFrame | one request for 715 hubs; Steam App ID on 602 of them; per-mod grade and platform shown in `AdditionalInfo`, never as a tag |
-| `SteamCuratorParser` | `store.steampowered.com/curator/{id}/ajaxgetcuratorrecommendations/render/` | per registration: UEVR / VorpX | **registered twice** (`SteamCuratorUEVR` curator 44946997, `SteamCuratorVorpX` curator 38688993); `SourceUrl` = the game's Steam app page, Steam App ID carried |
+| `SteamCuratorParser` | `store.steampowered.com/curator/{id}/ajaxgetcuratorrecommendations/render/` | per registration: UEVR / VorpX | **registered twice** (`SteamCuratorUEVR` curator 44946997, `SteamCuratorVorpX` curator 38688993); `SourceUrl` = the game's Steam app page, Steam App ID carried; **`SteamCuratorVorpX` is disabled by default** (opt-in since 2026-12-06 — it restates `VorpXParser`) |
 | `MyUevrParser` | `myuevr-api.utopland.net/api/games` — the site's own unauthenticated client endpoint, one GET | UEVR | emits only games carrying ≥ 1 community profile; reads 6DOF and camera perspective into the existing facets; quotes the site's compatibility verdict in the info line rather than mapping it onto PCVR Central's quality scale |
 | `UevrHubParser` | `raw.githubusercontent.com/uevr-profiles/repo/main/repo.json` | UEVR | one versioned JSON index, the cheapest access in the plugin; folded to one entry per game (the files are profiles, the plugin tags games); publishes no Steam App ID, so every match is by name |
 | `PcvrGamerHubParser` | `pcvrgamer.net/wp-json/wp/v2/posts` + one taxonomy call | PCVR Gamer (catalog) | WordPress REST API; a post linking several Steam apps gets no App ID rather than a guessed one; the site's three editorial labels are quoted into the info line, never mapped onto the plugin's facets |
@@ -1712,7 +1712,9 @@ UeVR Profiles, MyUEVR, UEVR Hub, PCVR Gamer, RototRobot, UnflatVR, Mr Nlce,
 CompoundVR, Mr Survivor, Steam Curator UEVR, Steam Curator VorpX, REFramework,
 Flat2VR, VorpX, Luke Ross. The list was roughly best-source-first when it was
 written; the three sources added 2026-12-05 were inserted after UeVR Profiles,
-so it no longer ranks. Only the two opt-in lists are still last by design. That
+so it no longer ranks. The two opt-in author/product lists sit last by design;
+the third opt-in source, Steam Curator "VorpX Games", stays where it always
+sat, twelfth. That
 is also the order the settings grid lists them in
 (`VrModSourceRegistry.Sources` is the enumeration the rows are built from). A
 source that is disabled is simply never fetched, so it keeps `Never scanned`

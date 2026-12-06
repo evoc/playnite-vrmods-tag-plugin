@@ -56,17 +56,21 @@ nothing is lost while a source is down. The next healthy scan
 restores normal cleanup. What the healthy sources found is still
 applied — see [when a source is down](getting-started.md#when-a-source-is-down-or-you-cancel-a-scan).
 
-**VorpX** and **Luke Ross (R.E.A.L. VR)** are **opt-in** sources: they
-are **disabled by default**, so on a fresh install their **Active**
-checkbox is unticked and they are not scanned — or even fetched — until
-you enable them. They are capability/author lists rather than general
-mod catalogs: VorpX is a single paid VR-driver product (its "catalog" is
-the static list of games it supports), and R.E.A.L. VR is one mod author
-(the source is the publicly listed subset of his games; the full list
-is Patreon-gated). Ticking **Active** includes the source in the very
-next scan; **Save** keeps it enabled across Playnite restarts. While
-disabled, the row reads **Never scanned** with 0 lists / 0 matched, and
-the source takes no part in startup, scheduled, or **Full Scan** runs.
+**VorpX**, **Luke Ross (R.E.A.L. VR)** and **Steam Curator "VorpX Games"**
+are **opt-in** sources: they are **disabled by default**, so on a fresh
+install their **Active** checkbox is unticked and they are not scanned — or
+even fetched — until you enable them. They are capability/author lists rather
+than general mod catalogs: VorpX is a single paid VR-driver product (its
+"catalog" is the static list of games it supports), R.E.A.L. VR is one mod
+author (the source is the publicly listed subset of his games; the full list
+is Patreon-gated), and the curator list restates VorpX — only 17 of its 97
+games are ones no other source has, and it is an archive rather than a feed.
+That is a changed default, not a changed setting: a saved settings file wins,
+so if you had one of these ticked, it stays ticked. Ticking **Active**
+includes the source in the very next scan; **Save** keeps it enabled across
+Playnite restarts. While disabled, the row reads **Never scanned** with 0
+lists / 0 matched, and the source takes no part in startup, scheduled, or
+**Full Scan** runs.
 
 ## Scan settings
 

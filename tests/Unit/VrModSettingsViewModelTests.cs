@@ -125,21 +125,31 @@ namespace PlayniteVRMods.Tests.Unit
                 var api = Substitute.For<IPlayniteAPI>();
                 api.Paths.Returns(paths);
 
-                // No saved settings file → default settings. The 7 original sources default to
-                // enabled; the opt-in VorpX / Luke Ross sources default to disabled. Before the fix
-                // the registry (every source constructed enabled in BaseVrModParser) was not synced
-                // at construction, so the startup scan fetched VorpX / Luke Ross too. The ctor must
-                // mirror the settings into the registry so GetEnabledSources() is correct from the
-                // first scan.
+                // No saved settings file → default settings. Thirteen of the sixteen sources
+                // default to enabled; the opt-in ones default to disabled. Before the fix the
+                // registry (every source constructed enabled in BaseVrModParser) was not synced
+                // at construction, so the startup scan fetched the opt-in sources too. The ctor
+                // must mirror the settings into the registry so GetEnabledSources() is correct
+                // from the first scan.
                 var plugin = new VrModTagPlugin(api);
                 var sources = plugin.SettingsViewModel.SourceRegistry.Sources;
 
                 var vorpx = sources.FirstOrDefault(s => s.SourceId == "VorpX");
                 var lukeRoss = sources.FirstOrDefault(s => s.SourceId == "LukeRoss");
+                var curatorVorpX = sources.FirstOrDefault(s => s.SourceId == "SteamCuratorVorpX");
                 Assert.That(vorpx, Is.Not.Null, "VorpX source expected to be registered");
                 Assert.That(lukeRoss, Is.Not.Null, "Luke Ross source expected to be registered");
+                Assert.That(curatorVorpX, Is.Not.Null, "Steam Curator VorpX Games source expected to be registered");
                 Assert.That(vorpx.IsEnabled, Is.False, "opt-in VorpX must be disabled by default in the registry");
                 Assert.That(lukeRoss.IsEnabled, Is.False, "opt-in Luke Ross must be disabled by default in the registry");
+                Assert.That(curatorVorpX.IsEnabled, Is.False, "opt-in VorpX Games curator must be disabled by default in the registry");
+
+                // The opt-in set exactly: a source becoming opt-in, or slipping back to
+                // default-on, is a user-visible decision and has to change here to be seen.
+                Assert.That(
+                    sources.Where(s => !s.IsEnabled).Select(s => s.SourceId),
+                    Is.EquivalentTo(new[] { "VorpX", "LukeRoss", "SteamCuratorVorpX" }),
+                    "these three are the only sources that start disabled");
 
                 // A default-enabled source must remain enabled, proving the ctor sync mirrors the
                 // settings (not a blanket disable).

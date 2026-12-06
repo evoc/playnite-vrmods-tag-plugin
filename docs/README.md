@@ -5,8 +5,9 @@ for the games in your library. It matches your games against sixteen
 community-curated sources (PCVR Central, MyUEVR, UEVR Hub, UeVR Profiles,
 PCVR Gamer, RototRobot VRMods-List, PCVR Mods Installer Hub, CompoundVR,
 Mr Survivor VR HUB, UnflatVR, Steam
-Curator “UEVR Compatibility”, Steam Curator “VorpX Games”, REFramework, and
-Flat2VR Studios), plus two opt-in sources — VorpX and Luke Ross (R.E.A.L. VR)
+Curator “UEVR Compatibility”, REFramework, and Flat2VR Studios), plus three
+opt-in sources — VorpX, the Steam Curator “VorpX Games” list, and Luke Ross
+(R.E.A.L. VR)
 — that are disabled by default and stay out of every scan until you enable
 them in the settings.
 For every match you accept, it tags the game with `VRMod` (plus category tags)
