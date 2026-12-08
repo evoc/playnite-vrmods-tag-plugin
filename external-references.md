@@ -15,9 +15,10 @@ done and what it exposed.
 - `Unique` - games that **no other source in the plugin lists**. This is the
   number that says what a source is worth: a big `Listings` count that duplicates
   other sources adds corroboration, not reach. `Reg.` is the registration order,
-  which is also the order of the settings grid; it moves when a source is added,
-  and the three sources adopted on 2026-12-05 were registered in the middle of
-  the list, so most rows below carry a new `Reg.`.
+  i.e. the order a scan walks; it moves when a source is added. It is **not** the
+  order the settings page shows — that table sorts. The three sources adopted on
+  2026-12-05 landed in the middle of this list, so most rows below carry a new
+  `Reg.`.
 
 The rating axes are **quality** (curatedness and structure), **actuality** (how
 live), **access** (how scrapeable) and **fit** (how well the data maps onto the
@@ -43,7 +44,10 @@ plugin's framework, quality, motion and status facets).
 | 16 | 2 | UeVR Profiles | [uevr-profiles.com](https://uevr-profiles.com/) | Public Firestore REST endpoint | 484 | **0** | ★★★★ | ★★ | ★★★ | ★★ |
 | | | **Total** | | | **5734** | **~2761 distinct games across all sources** | | | | |
 
-`Unique` is exact for sources that publish Steam App IDs. For the seven sources
+`Unique` is exact for sources that publish Steam App IDs. Every figure in the
+table — `Listings`, `Unique` and the union in the total — is measured with all
+sixteen sources enabled, including the three that are now opt-in, so a default
+install sees somewhat less than the total. For the seven sources
 that publish none it is a name-matched estimate, so it is a bracket rather
 than a
 figure - the strict count (which counts every differently-spelled title as new)
@@ -54,9 +58,14 @@ The order of this table is **relevance after the 2026-12-05 re-measure**. It is
 deliberately no longer the registration order: changing the shipped order is a
 code change, and *Removal recommendations* says what to do about the gap.
 
-VorpX and Luke Ross / R.E.A.L. VR are **opt-in** and disabled by default: a
-paid driver's supported-games table and one author's catalogue are not general
-flat-to-VR mod catalogues, so they stay off until someone asks for them.
+Three sources are **opt-in** and disabled by default: VorpX, Luke Ross /
+R.E.A.L. VR, and the Steam Curator "VorpX Games" list (opt-in since
+2026-12-06). None of the three is a general flat-to-VR mod catalogue: the first
+is a paid driver's supported-games table, the second one author's catalogue,
+and the third restates VorpX (17 unique games out of 97 listings, and an
+archive rather than a feed). They stay off until someone asks for them. Only
+the defaults changed - a saved settings file wins, so a user who already had
+the curator list enabled keeps it.
 
 ### What each source brings
 
@@ -139,7 +148,8 @@ flat-to-VR mod catalogues, so they stay off until someone asks for them.
   the canonical UEVR list, each with the curator's own note.
 - **Steam Curator "VorpX Games"** - Older VorpX titles the vendor's own current
   list omits, so it fills a real gap. A curator's archive rather than a live
-  feed.
+  feed, and 17 unique games of its 97 listings: **opt-in since 2026-12-06**,
+  because it restates the VorpX source it sits beside.
 - **REFramework** and **Flat2VR Studios** - Single-franchise and single-port
   coverage. Free to run, negligible ceiling.
 - **VorpX** - The supported-games table of one paid VR driver. Broad but low
@@ -171,7 +181,8 @@ normalised name) dumped so sources could be compared against each other.
 
 Identity between sources follows the plugin's own rule: **Steam App ID where the
 source publishes one, otherwise the normalised name**. For the six sources with
-no App IDs, a name match needed ≥ 0.75 token overlap, so their `Unique` is a
+no App IDs then (seven today: UEVR Hub is the seventh), a name match needed
+≥ 0.75 token overlap, so their `Unique` is a
 bracket: the strict count treats every differently-spelled title as new, the
 realistic one subtracts the titles that reappear in an App-ID-bearing source.
 
@@ -197,8 +208,9 @@ What the run exposed:
 3. **UnflatVR grew 734 → 974 hubs** (1237 mods: PCVR 1054, Quest 149, Steam Frame
    34). It is now the second-largest source and the largest contributor of games
    nothing else has.
-4. **1062 of 4088 listings match by name only.** Six sources publish no Steam App
-   ID at all: MrNlceHub 0/370, CompoundVR 0/291, VorpX 0/271, MrSurvivorHub 0/94,
+4. **1062 of 4088 listings match by name only.** Six sources published no Steam
+   App ID at all (seven today, with UEVR Hub): MrNlceHub 0/370, CompoundVR
+   0/291, VorpX 0/271, MrSurvivorHub 0/94,
    LukeRoss 0/36, ReFramework 0/19. That is the single biggest lever on match
    quality, and it is what the Steam Web API layer under *Not built* would pay
    for.
@@ -226,9 +238,11 @@ fetched live with no failures, and the union is **2761** distinct game names. It
 142 listings contributed **38** new games - the largest marginal gain of the
 three sources added today, from the smallest of them.
 
-### Removal recommendations (not applied)
+### Removal recommendations
 
-Nothing below is done; this is the recommendation the measurement supports.
+One item below has since been applied (item 2: the curator list went opt-in on
+2026-12-06). The rest is the recommendation the measurement supports and has
+not been acted on.
 
 1. **Drop UeVR Profiles, and take MyUEVR instead** (see the candidate table).
    It is the only source contributing **zero** unique games, it has added no game
@@ -238,9 +252,10 @@ Nothing below is done; this is the recommendation the measurement supports.
    and is updated to today. Replacing it loses no coverage and gains ~573 games.
    If the source is kept for any reason, its bundle scrape pattern needs fixing
    regardless, because the plugin is currently running blind on a hardcoded key.
-2. **Consider opt-in for Steam Curator "VorpX Games" and Flat2VR Studios.** The
-   curator list is 17 unique of 97, is an archive rather than a feed, and restates
-   the VorpX source it sits beside. Flat2VR Studios is 7 unique, and its entries
+2. **Steam Curator "VorpX Games" went opt-in on 2026-12-06; Flat2VR Studios
+   is the half still open.** The curator list is 17 unique of 97, is an archive
+   rather than a feed, and restates the VorpX source it sits beside. Flat2VR
+   Studios is 7 unique, and its entries
    are that studio's *paid* ports - a different claim from "a mod exists for a
    game you own", like VorpX already is. Both are cheap, so this is about honesty
    of the source list rather than cost.
@@ -252,9 +267,10 @@ Nothing below is done; this is the recommendation the measurement supports.
    they cost 2.7 KB and nothing at all, so removing them would save a user nothing
    while deleting the only REFramework claim and the only R.E.A.L. VR claim.
 5. **The table order above is the proposed registration order.** Adopting it is
-   a reorder of the `Register()` calls in `VrModTagPlugin` (which also moves the
-   settings grid); it is not applied here, and until it is, `Reg.` records where
-   each source actually sits.
+   a reorder of the `Register()` calls in `VrModTagPlugin` — which changes scan
+   order, not what the settings page shows, since that table sorts. It is not
+   applied here, and until it is, `Reg.` records where each source actually
+   sits.
 
 ## Candidate sources evaluated 2026-12-05
 

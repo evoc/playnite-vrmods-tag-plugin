@@ -188,7 +188,9 @@
                               AutoGenerateColumns="False"
                               CanUserAddRows="False"
                               CanUserResizeRows="False"
-                              CanUserSortColumns="False"
+                              CanUserSortColumns="True"
+                              Sorting="OnSourcesSorting"
+                              Loaded="OnSourcesGridLoaded"
                               SelectionMode="Single"
                               RowHeaderWidth="0"
                               Margin="0,0,0,8">
@@ -196,7 +198,7 @@
                             <!-- Enable: "Active" header so the bare checkbox column has a label.
                                  The setter drives the saved setting and, on true->false, prompts
                                  about cleaning up the source's tags. -->
-                            <DataGridTemplateColumn Width="52">
+                            <DataGridTemplateColumn Width="52" SortMemberPath="IsEnabled">
                                 <DataGridTemplateColumn.Header>
                                     <TextBlock Text="Active" Style="{StaticResource VrText}"
                                                ToolTip="Whether matching is enabled for this source." />
@@ -212,7 +214,7 @@
                             <!-- Source: the clickable website link (as before). The cell tooltip
                                  shows the destination URL, so the link target is visible before
                                  clicking. -->
-                            <DataGridTemplateColumn Width="*">
+                            <DataGridTemplateColumn Width="*" SortMemberPath="DisplayName">
                                 <DataGridTemplateColumn.Header>
                                     <TextBlock Text="Source" Style="{StaticResource VrText}"
                                                ToolTip="The community source that lists VR mods, ports, or conversions." />
@@ -237,7 +239,7 @@
                             <!-- Links toggle: whether saved matches from this source add a link
                                  to the game's Links (per-game page, or the source's website).
                                  The header now carries the label the checkbox used to show. -->
-                            <DataGridTemplateColumn Width="60">
+                            <DataGridTemplateColumn Width="60" SortMemberPath="LinksEnabled">
                                 <DataGridTemplateColumn.Header>
                                     <TextBlock Text="Links" Style="{StaticResource VrText}"
                                                ToolTip="Whether saved matches from this source add a link to your games' Links (the source's per-game page, or its website)." />
@@ -254,7 +256,7 @@
                                  to the header). Full status — including error messages that
                                  would not fit the cell — is the cell tooltip. Dot + text keep
                                  the ErrorToBrushConverter coloring bound to the full text. -->
-                            <DataGridTemplateColumn Width="170">
+                            <DataGridTemplateColumn Width="170" SortMemberPath="LastScanAt">
                                 <DataGridTemplateColumn.Header>
                                     <TextBlock Text="Last scan" Style="{StaticResource VrText}"
                                                ToolTip="When this source was last scanned (local time)." />
@@ -298,7 +300,7 @@
                                 </DataGridTemplateColumn.CellTemplate>
                             </DataGridTemplateColumn>
                             <!-- Lists: how many games the source lists (last scan entry count). -->
-                            <DataGridTextColumn Width="55" IsReadOnly="True" Binding="{Binding ListedCount}"
+                            <DataGridTextColumn Width="55" IsReadOnly="True" SortMemberPath="ListedCount" Binding="{Binding ListedCount}"
                                                 ElementStyle="{StaticResource VrGridNumber}">
                                 <DataGridTextColumn.Header>
                                     <TextBlock Text="Lists" Style="{StaticResource VrText}"
@@ -308,7 +310,7 @@
                             <!-- Matched: how many of the user's games have an ACCEPTED match from
                                  this source (pending and rejected don't count — the tooltip says
                                  so, because "matched 0" right after a scan looks broken). -->
-                            <DataGridTextColumn Width="65" IsReadOnly="True" Binding="{Binding MatchedCount}"
+                            <DataGridTextColumn Width="65" IsReadOnly="True" SortMemberPath="MatchedCount" Binding="{Binding MatchedCount}"
                                                 ElementStyle="{StaticResource VrGridNumber}">
                                 <DataGridTextColumn.Header>
                                     <TextBlock Text="Matched" Style="{StaticResource VrText}"
@@ -319,7 +321,7 @@
                                  They stay inside the Lists count - blocking changes what the plugin offers,
                                  not what the source publishes - so the two figures sit side by side and the
                                  difference is the user's doing, not the source's. -->
-                            <DataGridTextColumn Width="60" IsReadOnly="True" Binding="{Binding BlockedCount}"
+                            <DataGridTextColumn Width="60" IsReadOnly="True" SortMemberPath="BlockedCount" Binding="{Binding BlockedCount}"
                                                 ElementStyle="{StaticResource VrGridNumber}">
                                 <DataGridTextColumn.Header>
                                     <TextBlock Text="Blocked" Style="{StaticResource VrText}"
@@ -328,7 +330,7 @@
                             </DataGridTextColumn>
                             <!-- Last run: opens this source's last-run log (scan time, result,
                                  entry count, tags/links applied, error). -->
-                            <DataGridTemplateColumn Width="84">
+                            <DataGridTemplateColumn Width="84" CanUserSort="False">
                                 <DataGridTemplateColumn.Header>
                                     <TextBlock Text="Log" Style="{StaticResource VrText}"
                                                ToolTip="Open this source's last run." />
@@ -345,7 +347,7 @@
                             </DataGridTemplateColumn>
                         </DataGrid.Columns>
                     </DataGrid>
-                    <TextBlock Text="Sources enabled for matching. Click a source name to open its website; hover any value to see what it means. The Matched column counts the pairings you have accepted only. The Blocked column counts the listings you blocked with 'Block this mod'; they remain part of Lists."
+                    <TextBlock Text="Sources enabled for matching. Click a source name to open its website; hover any value to see what it means. Click a column header to sort by it, and again to reverse: the table starts with the sources you have enabled first, each group by how many mods it lists, and that listing count also breaks ties on every other column; two sources with the same number of listings follow their name, A to Z. A source you switch off moves down at the next sort - clicking a header, or reopening this page. The Matched column counts the pairings you have accepted only. The Blocked column counts the listings you blocked with 'Block this mod'; they remain part of Lists."
                                Style="{StaticResource VrTextMuted}" TextWrapping="Wrap" />
                 </StackPanel>
             </GroupBox>

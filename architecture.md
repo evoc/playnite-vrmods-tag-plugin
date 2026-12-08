@@ -1303,8 +1303,9 @@ public class VrModSourceRegistry
 
 There is **no `CreateDefault(...)` factory and no `GetSource(sourceId)`**:
 `VrModTagPlugin` constructs and registers all sixteen sources itself
-(`VrModTagPlugin.cs:127-148`; registration order is the order the settings
-page lists them). Anything that needs one source filters the enabled list.
+(`VrModTagPlugin.cs:127-148`; that order is what a scan walks — the settings
+page sorts its rows, so it is not what the user sees). Anything that needs one
+source filters the enabled list.
 
 `GetEnabledSources()` **already** filters by `IsEnabled` —
 never add a second `.Where(s => s.IsEnabled)` in the service.
@@ -1714,11 +1715,14 @@ Flat2VR, VorpX, Luke Ross. The list was roughly best-source-first when it was
 written; the three sources added 2026-12-05 were inserted after UeVR Profiles,
 so it no longer ranks. The two opt-in author/product lists sit last by design;
 the third opt-in source, Steam Curator "VorpX Games", stays where it always
-sat, twelfth. That
-is also the order the settings grid lists them in
-(`VrModSourceRegistry.Sources` is the enumeration the rows are built from). A
-source that is disabled is simply never fetched, so it keeps `Never scanned`
-in the Last-scan column until it is switched on and a scan runs.
+sat, twelfth.
+
+This is **scan** order, not display order: the settings grid builds its rows from
+`VrModSourceRegistry.Sources` and then orders them through
+`VrModSourceRowComparer` — enabled sources first, catalogue size second, and a
+clicked header takes the first key while the size still breaks ties. A source
+that is disabled is simply never fetched, so it keeps `Never scanned` in the
+Last-scan column until it is switched on and a scan runs.
 
 `GetCanonicalName()` on each parser delegates
 to `VrModNameMatcher.StripVrSuffixes()`.

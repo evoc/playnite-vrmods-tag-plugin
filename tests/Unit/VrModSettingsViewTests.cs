@@ -2,9 +2,12 @@ using NSubstitute;
 using NUnit.Framework;
 using Playnite.SDK;
 using Playnite.VRMods;
+using System.ComponentModel;
+using System.Linq;
 using System.Threading;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Data;
 using System.Windows.Media;
 
 namespace PlayniteVRMods.Tests.Unit
@@ -69,6 +72,83 @@ namespace PlayniteVRMods.Tests.Unit
                 Assert.That(itemsControl, Is.Not.Null, "the source rows ItemsControl must exist in the visual tree");
                 Assert.That(itemsControl!.Items, Has.Count.EqualTo(7),
                     "layout must materialize one item per source row");
+            }
+            finally
+            {
+                window.Close();
+            }
+        }
+
+        /// <summary>
+        /// The sources table's sorting contract, checked on the real grid rather than on
+        /// the comparer: headers are clickable, every column that names a sort member
+        /// names one the table can order, and the opening order is the one the settings
+        /// page promises (enabled first, catalogue size second).
+        ///
+        /// A <c>SortMemberPath</c> typo in XAML compiles happily and would leave a header
+        /// that compares every row equal - which reads to a user as a dead click, with
+        /// nothing in the build to point at it.
+        /// </summary>
+        [Test]
+        public void SettingsView_SourcesGrid_IsSortable_AndItsMembersAllExist()
+        {
+            var plugin = Substitute.For<VrModTagPlugin>(Substitute.For<IPlayniteAPI>());
+            var registry = new VrModSourceRegistry();
+            registry.Register(new PcvrCentralParser());
+            registry.Register(new RototRobotVrModParser());
+
+            var vm = new VrModSettingsViewModel(plugin, registry);
+            var window = new Window();
+            try
+            {
+                var view = new VrModSettingsView();
+                view.DataContext = vm;
+                window.Content = view;
+                window.Show();
+                window.UpdateLayout();
+
+                Assert.That(view.FindName("SourcesDataGrid"), Is.InstanceOf<DataGrid>(),
+                    "the sources table must be reachable by name to check its own contract");
+                var grid = (DataGrid)view.FindName("SourcesDataGrid");
+
+                Assert.That(grid.CanUserSortColumns, Is.True, "headers are how the user reorders this table");
+
+                foreach (var column in grid.Columns)
+                {
+                    var label = (column.Header as TextBlock)?.Text ?? "(unnamed column)";
+                    var member = column.SortMemberPath;
+                    if (string.IsNullOrEmpty(member))
+                    {
+                        Assert.That(column.CanUserSort, Is.False,
+                            $"'{label}' orders on nothing, so its header must not offer sorting");
+                        continue;
+                    }
+
+                    Assert.That(VrModSourceRowComparer.IsSortableMember(member), Is.True,
+                        $"'{label}' sorts on '{member}', which the table cannot order - the click would do nothing");
+                }
+
+                Assert.That(grid.Columns.Count, Is.EqualTo(8),
+                    "active, source, links, last scan, lists, matched, blocked, log");
+
+                var rowsView = CollectionViewSource.GetDefaultView(grid.ItemsSource) as ListCollectionView;
+                Assert.That(rowsView?.CustomSort, Is.InstanceOf<VrModSourceRowComparer>(),
+                    "the table opens ordered, not in the order the constructor registered sources");
+                var applied = (VrModSourceRowComparer)rowsView!.CustomSort!;
+                Assert.That(applied.PrimaryMember, Is.EqualTo(VrModSourceRowComparer.ActiveMember));
+                Assert.That(applied.PrimaryDirection, Is.EqualTo(ListSortDirection.Descending),
+                    "sources you enabled come first");
+
+                // The arrow is the grid's own state, so only a rendered view can check it.
+                // Without it the page opens ordered by nothing the user can see, and the
+                // first click on the header driving that order yields the order already on
+                // screen - a header that reads as dead until it is clicked twice.
+                Assert.That(
+                    grid.Columns.Single(c => c.SortMemberPath == VrModSourceRowComparer.ActiveMember).SortDirection,
+                    Is.EqualTo(ListSortDirection.Descending),
+                    "the opening order has to be visible in a header, not only applied");
+                Assert.That(grid.Columns.Count(c => c.SortDirection != null), Is.EqualTo(1),
+                    "one header claims the order at a time");
             }
             finally
             {

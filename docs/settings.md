@@ -36,7 +36,19 @@ group](img/settings.png)
 
 ## Sources
 
-One row per data source:
+One row per data source. Click a column header to sort by that column, and click
+it again to run it the other way; whichever column the table is ordered by is the
+one marked. Before you touch anything the table is already
+sorted: the sources you have enabled come first, and inside each group the one
+listing more mods comes first — which puts the opt-in sources together at the
+bottom instead of dotted between the active rows. The listing count also breaks
+ties on every other column: a tie there has no natural order, and without a rule
+it would fall back on the order the plugin happens to register its sources in.
+Sources with the same number of listings are then alphabetical by name, A to Z —
+the one tie you can see and check for yourself; that stays A to Z whichever column
+you clicked and whichever way it runs, so two rows never swap for no reason.
+Switching a source off leaves its row where it is until the next sort — click a
+header, or reopen this page.
 
 | Column | What it does |
 | --- | --- |

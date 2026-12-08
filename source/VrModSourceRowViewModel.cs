@@ -135,6 +135,23 @@ namespace Playnite.VRMods
         }
 
         /// <summary>
+        /// The instant of this source's last scan, or null when it has never been scanned.
+        ///
+        /// Exists for sorting the Last-scan column: <see cref="StatusShort"/>, the cell's text,
+        /// localises and reuses one string for four different states ("Never scanned", "Error",
+        /// "No data", a timestamp), so ordering by it would put "Error" next to "No data" and
+        /// sort every 9 January 2026 scan apart from its neighbours.
+        /// </summary>
+        public DateTime? LastScanAt
+        {
+            get
+            {
+                var key = _source.SourceId.ToLowerInvariant();
+                return _settings.SourceStatuses.TryGetValue(key, out var status) ? status.LastScanTime : null;
+            }
+        }
+
+        /// <summary>
         /// Status text for the source (e.g., "Last scan: 1/1/2024 12:00 PM" or "Error: Timeout").
         ///
         /// The full status. The settings grid shows it as the Last-scan cell tooltip
