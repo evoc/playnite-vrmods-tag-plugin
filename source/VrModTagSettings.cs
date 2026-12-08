@@ -35,7 +35,16 @@ namespace Playnite.VRMods
     /// - EnableCompoundVR: Whether to fetch from the CompoundVR flat-to-VR catalog (default: true)
     /// - EnableUnflatVR: Whether to fetch from the UnflatVR mod directory (default: true)
     /// - EnableSteamCuratorUEVR: Whether to fetch the Steam Curator "UEVR Compatibility" list (default: true)
-    /// - EnableSteamCuratorVorpX: Whether to fetch the Steam Curator "VorpX Games" list (default: true)
+    /// - EnableSteamCuratorVorpX: Whether to fetch the Steam Curator "VorpX Games" list (default: false, opt-in)
+    /// - EnableMyUevr: Whether to fetch the MyUEVR profile catalogue (default: true)
+    /// - EnableUevrHub: Whether to fetch the UEVR Hub profile repository index (default: true)
+    /// - EnablePcvrGamer: Whether to fetch the PCVR Gamer mod hub (default: true)
+    ///
+    /// One Enable* property per registered source, and <c>VrModSourceSettings</c> holds the one
+    /// mapping from a source's id to its property. This list and that mapping have both drifted
+    /// behind the sources before: a toggle with no mapping moves the checkbox and changes nothing
+    /// else, because the scan obeys the source object. The settings tests enumerate the Enable*
+    /// properties, so adding one without a mapping fails there.
     /// - CacheDurationMinutes: How long to cache fetched entries (default: 10)
     /// - CheckForUpdatesDuringScan: Whether a background scan also checks this plugin's own
     ///   releases for a newer version (default: true; the settings page's "Check now" works either way)
@@ -304,16 +313,65 @@ namespace Playnite.VRMods
 
         /// <summary>
         /// Whether to fetch VR mod data from the Steam Curator "VorpX Games" list.
-        /// Default: true (enabled).
+        /// Default: false (DISABLED by default — opt in manually).
+        /// Opt-in because it restates the VorpX source beside it: 17 games of its
+        /// 97 listings are ones no other source has, and it is a curator's archive
+        /// rather than a feed (measured 2026-12-05).
         /// Catalog-level coverage over a Steam curator's VorpX-supported games (see
         /// <see cref="SteamCuratorParser"/>); produces the single "VRMod VorpX" tag. Matched by
         /// Steam App ID (the list carries exact App IDs).
         /// </summary>
-        private bool _enableSteamCuratorVorpX = true;
+        private bool _enableSteamCuratorVorpX;
         public bool EnableSteamCuratorVorpX
         {
             get => _enableSteamCuratorVorpX;
             set => SetValue(ref _enableSteamCuratorVorpX, value);
+        }
+
+        /// <summary>
+        /// Whether to fetch VR mod data from the MyUEVR games database.
+        /// Default: true (enabled).
+        /// Per-game community UEVR profiles with a Steam App ID on most records (see
+        /// <see cref="MyUevrParser"/>; produces the single "VRMod UEVR" tag. Matched by Steam
+        /// App ID where the record carries one, and by name for the rest.
+        /// </summary>
+        private bool _enableMyUevr = true;
+        public bool EnableMyUevr
+        {
+            get => _enableMyUevr;
+            set => SetValue(ref _enableMyUevr, value);
+        }
+
+        /// <summary>
+        /// Whether to fetch VR mod data from the UEVR Hub profile repository.
+        /// Default: true (enabled).
+        /// Community UEVR profiles folded to one entry per game (see
+        /// <see cref="UevrHubParser"/>); produces the single "VRMod UEVR" tag. Every entry is
+        /// matched by name - the index publishes no Steam App ID - and its reach overlaps
+        /// MyUEVR almost completely, so its job is keeping UEVR coverage alive if that API
+        /// ever goes away.
+        /// </summary>
+        private bool _enableUevrHub = true;
+        public bool EnableUevrHub
+        {
+            get => _enableUevrHub;
+            set => SetValue(ref _enableUevrHub, value);
+        }
+
+        /// <summary>
+        /// Whether to fetch VR mod data from the PCVR Gamer PCVR Mod Hub.
+        /// Default: true (enabled).
+        /// A curated mod directory read through the site's WordPress REST API (see
+        /// <see cref="PcvrGamerHubParser"/>). It is a catalog source, so it contributes no
+        /// framework tag - the claim is that a VR mod exists for the game. Its listings are
+        /// the hub's own per-game pages, and the posts that name one Steam app carry its App
+        /// ID, so those matches are exact rather than name-based.
+        /// </summary>
+        private bool _enablePcvrGamer = true;
+        public bool EnablePcvrGamer
+        {
+            get => _enablePcvrGamer;
+            set => SetValue(ref _enablePcvrGamer, value);
         }
 
         /// <summary>
@@ -2011,6 +2069,9 @@ namespace Playnite.VRMods
             Settings.EnableUnflatVR = snapshot.EnableUnflatVR;
             Settings.EnableSteamCuratorUEVR = snapshot.EnableSteamCuratorUEVR;
             Settings.EnableSteamCuratorVorpX = snapshot.EnableSteamCuratorVorpX;
+            Settings.EnableMyUevr = snapshot.EnableMyUevr;
+            Settings.EnableUevrHub = snapshot.EnableUevrHub;
+            Settings.EnablePcvrGamer = snapshot.EnablePcvrGamer;
             Settings.DisabledLinkSources = new List<string>(snapshot.DisabledLinkSources);
         }
 
@@ -2081,35 +2142,14 @@ namespace Playnite.VRMods
         /// selections. The registry's IsEnabled property controls whether each source
         /// is fetched during scans.
         ///
-        /// Mapping:
-        /// - "RototRobot" → EnableRototRobot
-        /// - "Flat2VR" → EnableFlat2VR
-        /// - "UeVR" → EnableUeVR
-        /// - Other sources → unchanged
+        /// The id-to-setting mapping lives in <see cref="VrModSourceSettings"/>, not here:
+        /// it used to be a switch in this method, duplicated in the settings grid's row view
+        /// model and again in the tests that were meant to catch the drift, and sources kept
+        /// landing in only some of the copies.
         /// </summary>
         private void SyncSettingsToRegistry()
         {
-            foreach (var source in _registry.Sources)
-            {
-                var id = source.SourceId.ToLowerInvariant();
-                source.IsEnabled = id switch
-                {
-                    "rototrobot" => Settings.EnableRototRobot,
-                    "flat2vr" => Settings.EnableFlat2VR,
-                    "uevr" => Settings.EnableUeVR,
-                    "reframework" => Settings.EnableReFramework,
-                    "pcvrcentral" => Settings.EnablePcvrCentral,
-                    "mrnlcehub" => Settings.EnableMrNlceHub,
-                    "mrsurvivorhub" => Settings.EnableMrSurvivorHub,
-                    "vorpx" => Settings.EnableVorpX,
-                    "lukeross" => Settings.EnableLukeRoss,
-                    "compoundvr" => Settings.EnableCompoundVR,
-                    "unflatvr" => Settings.EnableUnflatVR,
-                    "steamcuratoruevr" => Settings.EnableSteamCuratorUEVR,
-                    "steamcuratorvorpx" => Settings.EnableSteamCuratorVorpX,
-                    _ => source.IsEnabled
-                };
-            }
+            VrModSourceSettings.ApplyEnableSettings(_registry, Settings);
         }
 
         /// <summary>
@@ -2258,15 +2298,7 @@ namespace Playnite.VRMods
         /// <param name="settingName">The setting that changed.</param>
         private void SourceSettingChanged(string settingName)
         {
-            if (settingName == nameof(Settings.EnableRototRobot) ||
-                settingName == nameof(Settings.EnableFlat2VR) ||
-                settingName == nameof(Settings.EnableUeVR) ||
-                settingName == nameof(Settings.EnableReFramework) ||
-                settingName == nameof(Settings.EnablePcvrCentral) ||
-                settingName == nameof(Settings.EnableMrNlceHub) ||
-                settingName == nameof(Settings.EnableMrSurvivorHub) ||
-                settingName == nameof(Settings.EnableVorpX) ||
-                settingName == nameof(Settings.EnableLukeRoss))
+            if (VrModSourceSettings.IsSourceEnableSetting(settingName))
             {
                 SyncSettingsToRegistry();
             }

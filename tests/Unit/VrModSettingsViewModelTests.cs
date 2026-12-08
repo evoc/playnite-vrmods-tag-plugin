@@ -125,21 +125,31 @@ namespace PlayniteVRMods.Tests.Unit
                 var api = Substitute.For<IPlayniteAPI>();
                 api.Paths.Returns(paths);
 
-                // No saved settings file → default settings. The 7 original sources default to
-                // enabled; the opt-in VorpX / Luke Ross sources default to disabled. Before the fix
-                // the registry (every source constructed enabled in BaseVrModParser) was not synced
-                // at construction, so the startup scan fetched VorpX / Luke Ross too. The ctor must
-                // mirror the settings into the registry so GetEnabledSources() is correct from the
-                // first scan.
+                // No saved settings file → default settings. Thirteen of the sixteen sources
+                // default to enabled; the opt-in ones default to disabled. Before the fix the
+                // registry (every source constructed enabled in BaseVrModParser) was not synced
+                // at construction, so the startup scan fetched the opt-in sources too. The ctor
+                // must mirror the settings into the registry so GetEnabledSources() is correct
+                // from the first scan.
                 var plugin = new VrModTagPlugin(api);
                 var sources = plugin.SettingsViewModel.SourceRegistry.Sources;
 
                 var vorpx = sources.FirstOrDefault(s => s.SourceId == "VorpX");
                 var lukeRoss = sources.FirstOrDefault(s => s.SourceId == "LukeRoss");
+                var curatorVorpX = sources.FirstOrDefault(s => s.SourceId == "SteamCuratorVorpX");
                 Assert.That(vorpx, Is.Not.Null, "VorpX source expected to be registered");
                 Assert.That(lukeRoss, Is.Not.Null, "Luke Ross source expected to be registered");
+                Assert.That(curatorVorpX, Is.Not.Null, "Steam Curator VorpX Games source expected to be registered");
                 Assert.That(vorpx.IsEnabled, Is.False, "opt-in VorpX must be disabled by default in the registry");
                 Assert.That(lukeRoss.IsEnabled, Is.False, "opt-in Luke Ross must be disabled by default in the registry");
+                Assert.That(curatorVorpX.IsEnabled, Is.False, "opt-in VorpX Games curator must be disabled by default in the registry");
+
+                // The opt-in set exactly: a source becoming opt-in, or slipping back to
+                // default-on, is a user-visible decision and has to change here to be seen.
+                Assert.That(
+                    sources.Where(s => !s.IsEnabled).Select(s => s.SourceId),
+                    Is.EquivalentTo(new[] { "VorpX", "LukeRoss", "SteamCuratorVorpX" }),
+                    "these three are the only sources that start disabled");
 
                 // A default-enabled source must remain enabled, proving the ctor sync mirrors the
                 // settings (not a blanket disable).
@@ -236,19 +246,90 @@ namespace PlayniteVRMods.Tests.Unit
             Assert.That(source.IsEnabled, Is.False);
         }
 
+        // Calls the production mapping. This helper used to re-implement the id-to-setting
+        // switch here, which is how a source could be missing from the real mapping while five
+        // tests asserting against this copy stayed green.
         private static void SyncToRegistry(VrModTagSettings settings, VrModSourceRegistry registry)
+            => VrModSourceSettings.ApplyEnableSettings(registry, settings);
+
+        [Test]
+        public void ApplyEnableSettings_PropagatesEveryToggleableSourceToTheRegistry()
         {
-            foreach (var source in registry.Sources)
+            // The scan hands out registry.Sources.Where(s => s.IsEnabled), so a source whose
+            // id is absent from the mapping cannot be switched off: the checkbox moves, the
+            // setting is written, and the source is fetched on every scan anyway. That is what
+            // EnableMyUevr and EnableUevrHub did until this mapping existed - and the same
+            // drift had already left CompoundVR, UnflatVR and both curators out of the paths
+            // that re-sync the registry and clear the cache. Every registered source is listed
+            // here so the next one that forgets its mapping fails instead of silently
+            // outrunning the user's choice.
+            var cases = new (string SourceId, Func<VrModTagSettings, bool> Read, Action<VrModTagSettings, bool> Write)[]
             {
-                source.IsEnabled = source.SourceId switch
-                {
-                    "rototrobot" => settings.EnableRototRobot,
-                    "flat2vr" => settings.EnableFlat2VR,
-                    "uevr" => settings.EnableUeVR,
-                    "reframework" => settings.EnableReFramework,
-                    _ => source.IsEnabled
-                };
+                ("rototrobot", s => s.EnableRototRobot, (s, v) => s.EnableRototRobot = v),
+                ("flat2vr", s => s.EnableFlat2VR, (s, v) => s.EnableFlat2VR = v),
+                ("uevr", s => s.EnableUeVR, (s, v) => s.EnableUeVR = v),
+                ("myuevr", s => s.EnableMyUevr, (s, v) => s.EnableMyUevr = v),
+                ("uevrhub", s => s.EnableUevrHub, (s, v) => s.EnableUevrHub = v),
+                ("reframework", s => s.EnableReFramework, (s, v) => s.EnableReFramework = v),
+                ("pcvrcentral", s => s.EnablePcvrCentral, (s, v) => s.EnablePcvrCentral = v),
+                ("mrnlcehub", s => s.EnableMrNlceHub, (s, v) => s.EnableMrNlceHub = v),
+                ("mrsurvivorhub", s => s.EnableMrSurvivorHub, (s, v) => s.EnableMrSurvivorHub = v),
+                ("vorpx", s => s.EnableVorpX, (s, v) => s.EnableVorpX = v),
+                ("lukeross", s => s.EnableLukeRoss, (s, v) => s.EnableLukeRoss = v),
+                ("compoundvr", s => s.EnableCompoundVR, (s, v) => s.EnableCompoundVR = v),
+                ("unflatvr", s => s.EnableUnflatVR, (s, v) => s.EnableUnflatVR = v),
+                ("steamcuratoruevr", s => s.EnableSteamCuratorUEVR, (s, v) => s.EnableSteamCuratorUEVR = v),
+                ("steamcuratorvorpx", s => s.EnableSteamCuratorVorpX, (s, v) => s.EnableSteamCuratorVorpX = v),
+                ("pcvrgamer", s => s.EnablePcvrGamer, (s, v) => s.EnablePcvrGamer = v),
+            };
+
+            // A settings property with no row above is a source nobody can turn off. This is
+            // the assertion that would have caught the bug at the time it was introduced.
+            var enableProperties = typeof(VrModTagSettings)
+                .GetProperties()
+                .Count(p => p.PropertyType == typeof(bool)
+                    && p.Name.StartsWith("Enable", StringComparison.Ordinal)
+                    && p.CanRead && p.CanWrite);
+            Assert.That(cases, Has.Length.EqualTo(enableProperties),
+                "every Enable* setting on the model needs a row here and an entry in VrModSourceSettings");
+
+            foreach (var c in cases)
+            {
+                var registry = new VrModSourceRegistry();
+                registry.Register(new TestSource(c.SourceId, c.SourceId));
+                var settings = new VrModTagSettings();
+
+                c.Write(settings, false);
+                SyncToRegistry(settings, registry);
+                Assert.That(registry.Sources[0].IsEnabled, Is.False, $"{c.SourceId}: turning it off must reach the registry the scan reads");
+
+                c.Write(settings, true);
+                SyncToRegistry(settings, registry);
+                Assert.That(registry.Sources[0].IsEnabled, Is.True, $"{c.SourceId}: turning it back on must reach the registry too");
             }
+        }
+
+        [Test]
+        public void IsSourceEnableSetting_RecognisesEverySourceToggleAndNothingElse()
+        {
+            // Derived from the settings type rather than from a list, because two places used to
+            // decide "is this a source toggle?" from a hand-written list of nine of the fifteen
+            // sources, so six toggles neither re-synced the registry nor cleared the cache.
+            foreach (var property in typeof(VrModTagSettings).GetProperties()
+                         .Where(p => p.PropertyType == typeof(bool)
+                            && p.Name.StartsWith("Enable", StringComparison.Ordinal)
+                            && p.CanRead && p.CanWrite))
+            {
+                Assert.That(VrModSourceSettings.IsSourceEnableSetting(property.Name), Is.True,
+                    $"{property.Name} is a source toggle and must trigger the sync and the cache clear");
+            }
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(VrModSourceSettings.IsSourceEnableSetting("ScanIntervalMinutes"), Is.False);
+                Assert.That(VrModSourceSettings.IsSourceEnableSetting("FuzzyMatchThreshold"), Is.False);
+                Assert.That(VrModSourceSettings.IsSourceEnableSetting(null), Is.False);
+            });
         }
 
         [Test]
@@ -650,6 +731,52 @@ namespace PlayniteVRMods.Tests.Unit
             var vm = new VrModSourceRowViewModel(source, settings);
 
             Assert.That(vm.CoverageText, Is.EqualTo("lists 223 · matched 1"));
+        }
+
+        [Test]
+        public void IsEnabled_EverySource_TogglesThePersistedSettingAndNotTheLiveObject()
+        {
+            // A source missing from VrModSourceRowViewModel's mapping falls through to the
+            // in-memory IVrModSource.IsEnabled: the checkbox in the settings grid moves, the
+            // scan obeys it, and the user's choice is simply gone next time Playnite starts.
+            // That is silent, so every registered source id is listed here - adding a source
+            // without adding its line to the mapping fails this test.
+            var cases = new (string SourceId, Func<VrModTagSettings, bool> Read, Action<VrModTagSettings, bool> Write)[]
+            {
+                ("rototrobot", s => s.EnableRototRobot, (s, v) => s.EnableRototRobot = v),
+                ("flat2vr", s => s.EnableFlat2VR, (s, v) => s.EnableFlat2VR = v),
+                ("uevr", s => s.EnableUeVR, (s, v) => s.EnableUeVR = v),
+                ("myuevr", s => s.EnableMyUevr, (s, v) => s.EnableMyUevr = v),
+                ("uevrhub", s => s.EnableUevrHub, (s, v) => s.EnableUevrHub = v),
+                ("reframework", s => s.EnableReFramework, (s, v) => s.EnableReFramework = v),
+                ("pcvrcentral", s => s.EnablePcvrCentral, (s, v) => s.EnablePcvrCentral = v),
+                ("mrnlcehub", s => s.EnableMrNlceHub, (s, v) => s.EnableMrNlceHub = v),
+                ("mrsurvivorhub", s => s.EnableMrSurvivorHub, (s, v) => s.EnableMrSurvivorHub = v),
+                ("vorpx", s => s.EnableVorpX, (s, v) => s.EnableVorpX = v),
+                ("lukeross", s => s.EnableLukeRoss, (s, v) => s.EnableLukeRoss = v),
+                ("compoundvr", s => s.EnableCompoundVR, (s, v) => s.EnableCompoundVR = v),
+                ("unflatvr", s => s.EnableUnflatVR, (s, v) => s.EnableUnflatVR = v),
+                ("steamcuratoruevr", s => s.EnableSteamCuratorUEVR, (s, v) => s.EnableSteamCuratorUEVR = v),
+                ("steamcuratorvorpx", s => s.EnableSteamCuratorVorpX, (s, v) => s.EnableSteamCuratorVorpX = v),
+                ("pcvrgamer", s => s.EnablePcvrGamer, (s, v) => s.EnablePcvrGamer = v),
+            };
+
+            foreach (var c in cases)
+            {
+                var settings = new VrModTagSettings();
+                var source = new TestSource(c.SourceId, c.SourceId);
+                var vm = new VrModSourceRowViewModel(source, settings);
+
+                vm.IsEnabled = false;
+                Assert.That(c.Read(settings), Is.False, $"{c.SourceId}: unchecking must reach Settings");
+
+                source.IsEnabled = true; // must not be what the row reads back
+                vm.IsEnabled = true;
+                Assert.That(c.Read(settings), Is.True, $"{c.SourceId}: re-checking must reach Settings");
+
+                var unmapped = new VrModSourceRowViewModel(new TestSource("nosuchsource", "Unknown"), settings);
+                Assert.That(unmapped.IsEnabled, Is.True, "an unmapped source falls back to the live object - which is exactly the failure this test exists to catch");
+            }
         }
 
         private class TestSource : IVrModSource

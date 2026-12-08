@@ -76,72 +76,17 @@ namespace Playnite.VRMods
         {
             get
             {
-                return _source.SourceId.ToLowerInvariant() switch
-                {
-                    "rototrobot" => _settings.EnableRototRobot,
-                    "flat2vr" => _settings.EnableFlat2VR,
-                    "uevr" => _settings.EnableUeVR,
-                    "reframework" => _settings.EnableReFramework,
-                    "pcvrcentral" => _settings.EnablePcvrCentral,
-                    "mrnlcehub" => _settings.EnableMrNlceHub,
-                    "mrsurvivorhub" => _settings.EnableMrSurvivorHub,
-                    "vorpx" => _settings.EnableVorpX,
-                    "lukeross" => _settings.EnableLukeRoss,
-                    "compoundvr" => _settings.EnableCompoundVR,
-                    "unflatvr" => _settings.EnableUnflatVR,
-                    "steamcuratoruevr" => _settings.EnableSteamCuratorUEVR,
-                    "steamcuratorvorpx" => _settings.EnableSteamCuratorVorpX,
-                    _ => _source.IsEnabled
-                };
+                // The setting is the truth for every source that has one; a source without a
+                // setting (or a test double) keeps its own value.
+                return VrModSourceSettings.TryGet(_source.SourceId, _settings, out var enabled)
+                    ? enabled
+                    : _source.IsEnabled;
             }
             set
             {
                 var wasEnabled = IsEnabled;
-                switch (_source.SourceId.ToLowerInvariant())
-                {
-                    case "rototrobot":
-                        _settings.EnableRototRobot = value;
-                        break;
-                    case "flat2vr":
-                        _settings.EnableFlat2VR = value;
-                        break;
-                    case "uevr":
-                        _settings.EnableUeVR = value;
-                        break;
-                    case "reframework":
-                        _settings.EnableReFramework = value;
-                        break;
-                    case "pcvrcentral":
-                        _settings.EnablePcvrCentral = value;
-                        break;
-                    case "mrnlcehub":
-                        _settings.EnableMrNlceHub = value;
-                        break;
-                    case "mrsurvivorhub":
-                        _settings.EnableMrSurvivorHub = value;
-                        break;
-                    case "vorpx":
-                        _settings.EnableVorpX = value;
-                        break;
-                    case "lukeross":
-                        _settings.EnableLukeRoss = value;
-                        break;
-                    case "compoundvr":
-                        _settings.EnableCompoundVR = value;
-                        break;
-                    case "unflatvr":
-                        _settings.EnableUnflatVR = value;
-                        break;
-                    case "steamcuratoruevr":
-                        _settings.EnableSteamCuratorUEVR = value;
-                        break;
-                    case "steamcuratorvorpx":
-                        _settings.EnableSteamCuratorVorpX = value;
-                        break;
-                    default:
-                        _source.IsEnabled = value;
-                        break;
-                }
+                if (!VrModSourceSettings.TrySet(_source.SourceId, _settings, value))
+                    _source.IsEnabled = value;
                 OnPropertyChanged(nameof(IsEnabled));
                 if (wasEnabled && !value)
                     OnSourceDisabled?.Invoke(_source.SourceId);
@@ -186,6 +131,23 @@ namespace Playnite.VRMods
             {
                 var key = _source.SourceId.ToLowerInvariant();
                 return _settings.SourceStatuses.TryGetValue(key, out var status) ? status : null;
+            }
+        }
+
+        /// <summary>
+        /// The instant of this source's last scan, or null when it has never been scanned.
+        ///
+        /// Exists for sorting the Last-scan column: <see cref="StatusShort"/>, the cell's text,
+        /// localises and reuses one string for four different states ("Never scanned", "Error",
+        /// "No data", a timestamp), so ordering by it would put "Error" next to "No data" and
+        /// sort every 9 January 2026 scan apart from its neighbours.
+        /// </summary>
+        public DateTime? LastScanAt
+        {
+            get
+            {
+                var key = _source.SourceId.ToLowerInvariant();
+                return _settings.SourceStatuses.TryGetValue(key, out var status) ? status.LastScanTime : null;
             }
         }
 

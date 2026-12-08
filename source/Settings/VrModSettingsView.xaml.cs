@@ -1,5 +1,7 @@
+using System.ComponentModel;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Data;
 using System.Windows.Documents;
 
 namespace Playnite.VRMods
@@ -30,6 +32,119 @@ namespace Playnite.VRMods
         public VrModSettingsView()
         {
             InitializeComponent();
+        }
+
+        /// <summary>True once the table has been put in its opening order for this instance.</summary>
+        private bool _defaultSortApplied;
+
+        /// <summary>
+        /// Puts the sources table in its opening order: enabled sources first, each group
+        /// by how many mods it lists.
+        ///
+        /// The plugin builds this view with its data context already set
+        /// (<c>VrModTagPlugin.cs:204</c>), so the row collection is bound before the grid
+        /// loads - and rows that arrive later (BeginEdit hands over the settings object, and
+        /// that is what builds them) are sorted by the order already sitting on the
+        /// collection's view. The live check in <c>VrModSourceSortLiveTests</c> covers both.
+        /// Should the collection ever be unbound this early, <see cref="ApplyDefaultSort"/>
+        /// reports false, the flag stays unset, and no header claims an order the rows are
+        /// not in; clicking any header still sorts.
+        /// </summary>
+        /// <param name="sender">The sources grid.</param>
+        /// <param name="e">RoutedEventArgs.</param>
+        private void OnSourcesGridLoaded(object sender, RoutedEventArgs e)
+        {
+            if (_defaultSortApplied)
+                return;
+
+            _defaultSortApplied = ApplyDefaultSort();
+        }
+
+        /// <summary>
+        /// Handles a click on a sources-table header.
+        ///
+        /// The DataGrid's own sorting is declined, not extended: it sorts by the clicked
+        /// column alone, while the rule here keeps the listing count as a standing
+        /// tie-break, and a <see cref="SortDescription"/> list cannot make that second key
+        /// run its own way while the first runs whichever way the user asked for.
+        /// See <see cref="VrModSourceRowComparer"/>.
+        /// </summary>
+        /// <param name="sender">The sources grid.</param>
+        /// <param name="e">The header that was clicked.</param>
+        private void OnSourcesSorting(object sender, DataGridSortingEventArgs e)
+        {
+            var member = e.Column.SortMemberPath;
+
+            // Handled either way: an unhandled click on a column with no sort member
+            // would let the DataGrid try to sort it and leave the header showing a
+            // direction the rows do not follow.
+            e.Handled = true;
+            if (!VrModSourceRowComparer.IsSortableMember(member) || member == null)
+                return;
+
+            var direction = VrModSourceRowComparer.NextDirection(e.Column.SortDirection, member);
+
+            // One arrow at a time: the table has one primary column, so a stale arrow on
+            // another header would claim an order the rows are not in.
+            foreach (var column in SourcesDataGrid.Columns)
+                column.SortDirection = null;
+            e.Column.SortDirection = direction;
+
+            ApplySort(new VrModSourceRowComparer(member, direction));
+        }
+
+        /// <summary>
+        /// Applies the opening order <b>and shows it</b> by marking the header that column
+        /// runs in.
+        ///
+        /// The arrow is not decoration. Without it the table opens in an order nothing
+        /// explains, and worse: the first click on the header that is actually driving that
+        /// order (enabled sources first) is treated as a first click, which produces the
+        /// order already on screen - so the header looks dead until clicked twice. The live
+        /// check caught this; a unit test over the comparer alone could not, because the
+        /// arrow is the grid's state, not the comparer's.
+        /// </summary>
+        /// <returns>False when there are no bound rows yet, so a caller can retry.</returns>
+        private bool ApplyDefaultSort()
+        {
+            if (!ApplySort(VrModSourceRowComparer.Default))
+                return false;
+
+            var orderedColumn = -1;
+            for (var i = 0; i < SourcesDataGrid.Columns.Count; i++)
+            {
+                var column = SourcesDataGrid.Columns[i];
+                column.SortDirection = null;
+                if (column.SortMemberPath == VrModSourceRowComparer.ActiveMember)
+                    orderedColumn = i;
+            }
+
+            if (orderedColumn >= 0)
+                SourcesDataGrid.Columns[orderedColumn].SortDirection = ListSortDirection.Descending;
+
+            return true;
+        }
+
+        /// <summary>
+        /// Puts a comparer on the grid's collection view.
+        /// </summary>
+        /// <param name="comparer">The order to apply.</param>
+        /// <returns>False when there are no bound rows yet, so a caller can retry.</returns>
+        private bool ApplySort(VrModSourceRowComparer comparer)
+        {
+            var items = SourcesDataGrid.ItemsSource;
+            if (items == null)
+                return false;
+
+            // ObservableCollection is wrapped in a ListCollectionView, which is the type
+            // that honours CustomSort.
+            if (CollectionViewSource.GetDefaultView(items) is ListCollectionView view)
+            {
+                view.CustomSort = comparer;
+                view.Refresh();
+            }
+
+            return true;
         }
 
         /// <summary>
