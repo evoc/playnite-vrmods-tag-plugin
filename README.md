@@ -15,10 +15,10 @@ page of its own for the game.
   Depth3D, REFramework, and the source's own framework and status
   vocabulary), and a `Link` pointing at the source that published the match — its
   page for that game, or its site when it publishes no page for the game.
-- **Thirteen community sources** — eleven enabled by default: PCVR Central,
-  UeVR Profiles, RototRobot VRMods-List, PCVR Mods Installer Hub,
-  CompoundVR, Mr Survivor VR HUB, UnflatVR, Steam Curator "UEVR
-  Compatibility", Steam Curator "VorpX Games", REFramework, Flat2VR
+- **Sixteen community sources** — fourteen enabled by default: PCVR Central,
+  MyUEVR, UEVR Hub, UeVR Profiles, PCVR Gamer, RototRobot VRMods-List, PCVR
+  Mods Installer Hub, CompoundVR, Mr Survivor VR HUB, UnflatVR, Steam Curator
+  "UEVR Compatibility", Steam Curator "VorpX Games", REFramework, Flat2VR
   Studios. Two are opt-in and stay out of every scan until you enable
   them: VorpX, and Luke Ross (R.E.A.L. VR). Each source is individually
   toggleable, and the settings page shows each one's health and last
@@ -141,7 +141,7 @@ it again. To try a build without packaging, copy the published files to
 
 ## Security posture
 
-Everything this plugin reads from the thirteen sources is untrusted input
+Everything this plugin reads from the sixteen sources is untrusted input
 that becomes library data, so [SECURITY.md](SECURITY.md) is written
 as a threat model rather than a vulnerability-report policy. In short:
 one HTTP entry point (`BaseVrModParser.FetchStringAsync`); `Links`
@@ -179,7 +179,7 @@ Matcher][matcher] (SW-Fan1138), and VRMod Tags (this plugin).
 - VR Mod Tagger — Four: PCVR Central, PCVR Gamer,
   MrSurvivor Installers, PCVR Mods Installer Hub
 - PCVR Central Matcher — One: PCVR Central
-- VRMod Tags — Thirteen, individually toggleable
+- VRMod Tags — Sixteen, individually toggleable
 
 #### Built-in VR as its own fact
 
@@ -215,8 +215,9 @@ Matcher][matcher] (SW-Fan1138), and VRMod Tags (this plugin).
 - PCVR Central Matcher — v1.0.0 (22 Oct 2026), MIT
 - VRMod Tags — This repository's **Releases** page, MIT
 
-Ten of this plugin's thirteen sources appear in neither of the other two; **PCVR
-Gamer** is the only source they read that this plugin does not.
+Twelve of this plugin's sixteen sources appear in neither of the other two;
+every source either add-on reads is now read here as well — PCVR Gamer, the
+source that used to be the gap, joined on 2026-12-05.
 
 Two things worth knowing before you install a second one:
 
@@ -262,7 +263,7 @@ or writes a tag. They are what you use after a tag has told you a mod exists.
 - [**PCVR Mods Installer Hub**](https://github.com/Mr-Nlce/PCVR-Mods-Installer-Hub)
   (Mr. Nlce, MIT) — a portable batch installer and
   launcher with Steam detection. It tags nothing, but
-  its mod list is one of this plugin's thirteen sources.
+  its mod list is one of this plugin's sixteen sources.
 - [**Unreal Easy Injector**](https://uevrdeluxe.org)
   ([oduis/UEVRDeluxe](https://github.com/oduis/UEVRDeluxe)) — a friendlier front
   end for UEVR with an online database of profiles and supported games.
@@ -294,6 +295,6 @@ Dependabot is configured for the NuGet requirements and the workflow pins.
 
 ## License
 
-[MIT](LICENSE). The thirteen community sources this plugin is built on are named
+[MIT](LICENSE). The sixteen community sources this plugin is built on are named
 and linked in [docs/tags.md](docs/tags.md) and
 [external-references.md](external-references.md).

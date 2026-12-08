@@ -56,7 +56,7 @@ conservative: it never tags a game on a plain substring, and every match starts
 
 | Object | Type | What it is |
 | --- | --- | --- |
-| **Source** | `IVrModSource` (+ `BaseVrModParser`) | One external site/API. Thirteen registrations from twelve parser classes, added in `VrModTagPlugin`'s constructor (`VrModTagPlugin.cs:122-140`; `SteamCuratorParser` is registered twice, for two curator feeds). Has an `IsEnabled` the user toggles and a `ChangeIdentifier` for caching. |
+| **Source** | `IVrModSource` (+ `BaseVrModParser`) | One external site/API. Sixteen registrations from fifteen parser classes, added in `VrModTagPlugin`'s constructor (`VrModTagPlugin.cs:127-148`; `SteamCuratorParser` is registered twice, for two curator feeds). Has an `IsEnabled` the user toggles and a `ChangeIdentifier` for caching. |
 | **Entry** | `VrModEntry` | One source's claim about *one* game: name, a set of categories, optional Steam App ID, optional 6DOF/quality facet, the page URL it points at, and every listing URL it was seen at. |
 | **Match** | `VrModReviewMatchEntry` | A source **Entry** joined to a **Playnite `Game`**. The single source of truth is its `Status` (`Pending`/`Accepted`/`Rejected`). |
 | **Decision** | `MatchDecision` (enum) + a string **key** | What the user decided about a match. Persisted in `config.json`, keyed by (source, listing **identity**, game **Id**) — per mapping, not per category (see *Decisions & persistence*). |
@@ -1302,8 +1302,8 @@ public class VrModSourceRegistry
 ```
 
 There is **no `CreateDefault(...)` factory and no `GetSource(sourceId)`**:
-`VrModTagPlugin` constructs and registers all thirteen sources itself
-(`VrModTagPlugin.cs:122-140`; registration order is the order the settings
+`VrModTagPlugin` constructs and registers all sixteen sources itself
+(`VrModTagPlugin.cs:127-148`; registration order is the order the settings
 page lists them). Anything that needs one source filters the enabled list.
 
 `GetEnabledSources()` **already** filters by `IsEnabled` —
@@ -1700,15 +1700,20 @@ public class VrModReviewMatchEntry : INotifyPropertyChanged
 | `CompoundVrParser` | `compoundvr.com/games/` (flat-to-VR intelligence catalog) | CompoundVR (catalog) | per-game deep link `compoundvr.com/<slug>` |
 | `UnflatVrParser` | `unflatvr.com/steam-library-check/` — the whole catalogue arrives as one inline JSON island in that page | UnflatVR (catalog) + Quest / SteamFrame | one request for 715 hubs; Steam App ID on 602 of them; per-mod grade and platform shown in `AdditionalInfo`, never as a tag |
 | `SteamCuratorParser` | `store.steampowered.com/curator/{id}/ajaxgetcuratorrecommendations/render/` | per registration: UEVR / VorpX | **registered twice** (`SteamCuratorUEVR` curator 44946997, `SteamCuratorVorpX` curator 38688993); `SourceUrl` = the game's Steam app page, Steam App ID carried |
+| `MyUevrParser` | `myuevr-api.utopland.net/api/games` — the site's own unauthenticated client endpoint, one GET | UEVR | emits only games carrying ≥ 1 community profile; reads 6DOF and camera perspective into the existing facets; quotes the site's compatibility verdict in the info line rather than mapping it onto PCVR Central's quality scale |
+| `UevrHubParser` | `raw.githubusercontent.com/uevr-profiles/repo/main/repo.json` | UEVR | one versioned JSON index, the cheapest access in the plugin; folded to one entry per game (the files are profiles, the plugin tags games); publishes no Steam App ID, so every match is by name |
+| `PcvrGamerHubParser` | `pcvrgamer.net/wp-json/wp/v2/posts` + one taxonomy call | PCVR Gamer (catalog) | WordPress REST API; a post linking several Steam apps gets no App ID rather than a guessed one; the site's three editorial labels are quoted into the info line, never mapped onto the plugin's facets |
 | `VorpXParser` | `vorpx.com/supported-games/` | VorpX | **disabled by default** (opt-in capability list) |
 | `LukeRossParser` | `patreon.com/realvr` (R.E.A.L. VR) | LukeRoss | **disabled by default** (opt-in author list) |
 
-Thirteen registrations from these twelve classes, in the order of
-`VrModTagPlugin`'s constructor (`VrModTagPlugin.cs:122-140`): PCVR Central,
-UeVR Profiles, RototRobot, UnflatVR,
-Mr Nlce, CompoundVR, Mr Survivor, Steam Curator UEVR, Steam Curator VorpX,
-REFramework, Flat2VR, VorpX, Luke Ross — best source first, and the two opt-in
-lists last by design. That is also the order the settings grid lists them in
+Sixteen registrations from these fifteen classes, in the order of
+`VrModTagPlugin`'s constructor (`VrModTagPlugin.cs:127-148`): PCVR Central,
+UeVR Profiles, MyUEVR, UEVR Hub, PCVR Gamer, RototRobot, UnflatVR, Mr Nlce,
+CompoundVR, Mr Survivor, Steam Curator UEVR, Steam Curator VorpX, REFramework,
+Flat2VR, VorpX, Luke Ross. The list was roughly best-source-first when it was
+written; the three sources added 2026-12-05 were inserted after UeVR Profiles,
+so it no longer ranks. Only the two opt-in lists are still last by design. That
+is also the order the settings grid lists them in
 (`VrModSourceRegistry.Sources` is the enumeration the rows are built from). A
 source that is disabled is simply never fetched, so it keeps `Never scanned`
 in the Last-scan column until it is switched on and a scan runs.
@@ -1858,7 +1863,7 @@ Icon: icon.png
     <Nullable>enable</Nullable>
     <!-- Roslyn analyzers are OFF by default on a net462 target (the SDK turns them on for
          net5+ only), so none of the framework's own rules ever ran on a codebase that parses
-         thirteen attacker-chosen websites and writes into the Playnite library. The posture is
+         sixteen attacker-chosen websites and writes into the Playnite library. The posture is
          "every family on unless a family has been judged and excluded with a written reason":
          AnalysisMode=All enables all of them and .editorconfig carries the exclusions, each
          with why. Adding a new exclusion needs a reason at the exclusion site. -->
@@ -1960,7 +1965,8 @@ source/
 ├── HttpHostGate.cs                # per-host + global request gate, crawl-delay spacing
 ├── RobotsPolicy.cs                # robots.txt: Crawl-delay honoured, Disallow not enforced
 ├── VrModEntry.cs                  # data model (name, categories, facets, decision key)
-├── VrModSourceRegistry.cs         # source registration (thirteen registrations, twelve classes)
+├── VrModSourceRegistry.cs         # source registration (sixteen registrations, fifteen classes)
+├── VrModSourceSettings.cs         # the one source id → Enable* setting mapping + apply step
 ├── VrModTagService.cs             # core: decision-aware scan, tag apply/reconcile/remove
 ├── VrModNameMatcher.cs            # shared matching utility (Levenshtein + decision keys)
 ├── MatchDecision.cs               # Pending / Accepted / Rejected

@@ -11,7 +11,7 @@
 > versions: [external-references.md](external-references.md).
 
 A C# (.NET Framework 4.6.2, WPF) Playnite plugin that scrapes
-thirteen community VR-mod sources, matches their listings to your
+sixteen community VR-mod sources, matches their listings to your
 Playnite library (Steam App ID first, fuzzy name match as fallback),
 applies `VRMod*` tags to matched games, and — for accepted
 matches — records the source link in the game's Links section.
@@ -78,6 +78,7 @@ source/                       # The plugin (Playnite.VRMods.csproj, net462, WPF)
 ├── VrModEntry.cs            # One source entry (game name, Steam ID, category, deep link…)
 ├── IVrModSource.cs          # Data source interface
 ├── VrModSourceRegistry.cs   # Source registration / factory
+├── VrModSourceSettings.cs   # The one mapping: source id → its Enable* setting, + apply
 ├── BaseVrModParser.cs       # Shared HTTP fetch + name-match helpers for parsers
 ├── VrModHelp.cs             # Help button (opens the docs/README.md shipped in the package)
 ├── WebUrl.cs                # http(s) URL validation helper

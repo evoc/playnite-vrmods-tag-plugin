@@ -55,6 +55,7 @@ namespace Playnite.VRMods
         public const string MrSurvivorHub = "Mr Survivor";
         public const string CompoundVr = "CompoundVR";
         public const string UnflatVr = "UnflatVR";
+        public const string PcvrGamer = "PCVR Gamer";
 
         // Headset categories (the VR runs on a standalone headset rather than on the PC that holds
         // the game). UnflatVR is the only source that reports these today: its tag says the game can
@@ -169,7 +170,7 @@ namespace Playnite.VRMods
             new System.Collections.Generic.HashSet<string>(System.StringComparer.OrdinalIgnoreCase)
             {
                 UeVr, ReFramework, Flat2Vr, Dedicated, VorpX, LukeRoss, UuVr, Depth3D, Other,
-                PcvrCentral, MrNlceHub, MrSurvivorHub, CompoundVr, UnflatVr,
+                PcvrCentral, MrNlceHub, MrSurvivorHub, CompoundVr, UnflatVr, PcvrGamer,
                 Quest, SteamFrame,
                 FullMotionControls, MotionGesture, HeadTracked,
                 MotionFull, MotionPartial, MotionGamepadOnly, MotionNone,
@@ -266,7 +267,7 @@ namespace Playnite.VRMods
         public static bool IsCatalogCategory(string category)
         {
             return category == PcvrCentral || category == MrNlceHub || category == MrSurvivorHub
-                || category == CompoundVr || category == UnflatVr;
+                || category == CompoundVr || category == UnflatVr || category == PcvrGamer;
         }
 
         /// <summary>

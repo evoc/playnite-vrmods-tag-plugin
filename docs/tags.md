@@ -55,21 +55,21 @@ every matched mod, so a game can carry several category tags at once.
 
 ### Which sources mint which - and what deliberately earns nothing
 
-Thirteen sources contribute tags, and they do not contribute the same kind of
+Sixteen sources contribute tags, and they do not contribute the same kind of
 claim. A catalog category source names a *framework or a method*
 (`UEVR`, `UUVR`, `Depth3D`); a catalog source may also name a *quality*, a
 *motion level* or a *mod status*; and only two sources say anything about
 which **device** the VR runs on.
 
 **Headset tags - `Quest` and `SteamFrame` - come from exactly two of the
-documented thirteen.** UnflatVR labels every mod with its platforms
+documented sixteen.** UnflatVR labels every mod with its platforms
 (`data-platf`, comma-separated, and its own platform names are not a closed
 set), so from UnflatVR the claim is "a build of *this mod* runs on that
 standalone headset". CompoundVR labels every *game* (`data-platforms`, a
 small closed vocabulary) and never a mod, so from CompoundVR the claim is
 "this site covers the game for that headset". Those are the only two sources
 that publish a device at all - and the only reason `SteamFrame` is rare is
-that UnflatVR is the only one of the thirteen that names it.
+that UnflatVR is the only one of the sixteen that names it.
 
 CompoundVR also withholds its headset tag, and the entire listing, from a
 card its own fields call developer-made VR: `data-route` reading `Native VR`

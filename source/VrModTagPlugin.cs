@@ -126,6 +126,9 @@ namespace Playnite.VRMods
             _registry = new VrModSourceRegistry();
             _registry.Register(new PcvrCentralParser());
             _registry.Register(new UeVrProfilesParser());
+            _registry.Register(new MyUevrParser());
+            _registry.Register(new UevrHubParser());
+            _registry.Register(new PcvrGamerHubParser());
             _registry.Register(new RototRobotVrModParser());
             _registry.Register(new UnflatVrParser());
             _registry.Register(new MrNlceHubParser());
@@ -1376,7 +1379,7 @@ namespace Playnite.VRMods
                 RestartTimer();
             }
 
-            if (e.PropertyName is nameof(VrModTagSettings.EnableRototRobot) or nameof(VrModTagSettings.EnableFlat2VR) or nameof(VrModTagSettings.EnableUeVR) or nameof(VrModTagSettings.EnableReFramework) or nameof(VrModTagSettings.EnablePcvrCentral) or nameof(VrModTagSettings.EnableMrNlceHub) or nameof(VrModTagSettings.EnableMrSurvivorHub) or nameof(VrModTagSettings.EnableVorpX) or nameof(VrModTagSettings.EnableLukeRoss))
+            if (VrModSourceSettings.IsSourceEnableSetting(e.PropertyName))
             {
                 Logger.Info($"VR source toggle changed. Clearing cache...");
                 _tagService.RefreshCache();

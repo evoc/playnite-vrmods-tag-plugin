@@ -633,7 +633,7 @@ namespace Playnite.VRMods
                     {
                         // Serialize requests to the same host and cap total in-flight requests
                         // (HttpHostGate): several plugin sources talk to the same host
-                        // (three to store.steampowered.com, three to raw.githubusercontent.com) and all
+                        // (three to store.steampowered.com, four to raw.githubusercontent.com) and all
                         // sources are fetched concurrently, so without a gate a slow or rate-limiting
                         // host gets hit simultaneously instead of being queued. Each hop is gated on
                         // the host it actually goes to.
