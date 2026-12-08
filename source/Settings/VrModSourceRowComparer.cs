@@ -206,7 +206,9 @@ namespace Playnite.VRMods
                     // an identifier, so it follows the rules of the language they set -
                     // and matches how the review dialog orders its text columns, which
                     // come out of SortDescriptions and use the culture comparer too.
+#pragma warning disable CA1309 // Use ordinal string comparison
                     return string.Compare(x.DisplayName, y.DisplayName, StringComparison.CurrentCultureIgnoreCase);
+#pragma warning restore CA1309
                 case LastScanMember:
                     return CompareNullable(x.LastScanAt, y.LastScanAt);
                 case ListsMember:
