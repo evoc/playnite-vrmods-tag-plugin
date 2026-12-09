@@ -137,6 +137,12 @@
             -->
             <DockPanel Margin="0,0,0,8" LastChildFill="True">
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                    <!-- Task 228: a background scan (menu, startup, scheduled) holds the same
+                         single-scan gate as this button; say so while it runs, and keep the
+                         commands disabled until it finishes (CanExecute reads IsScanning). -->
+                    <TextBlock Text="{Binding ScanStateText, Mode=OneWay}" Style="{StaticResource VrTextMuted}"
+                               VerticalAlignment="Center" Margin="0,0,8,0"
+                               ToolTip="A scan is running; Full Scan and Review VR Mods stay disabled until it finishes." />
                     <Button Content="Full Scan" Command="{Binding FullScanCommand}"
                             Padding="12,4" VerticalAlignment="Center" Margin="0,0,8,0"
                             ToolTip="Check every enabled source and apply the matches right away, without a dialog." />
