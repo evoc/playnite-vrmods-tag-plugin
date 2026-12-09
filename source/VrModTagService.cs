@@ -228,12 +228,18 @@ namespace Playnite.VRMods
         /// <summary>
         /// Above this many games in one debounced batch, handle the batch with ONE entry-driven
         /// full library scan instead of one per-game scan. The per-game path walks the entire source
-        /// catalog once per game; the full scan walks it once for the whole library. Measured with
-        /// the test harness (3000 catalog entries, matching only, no network): a per-game batch costs
-        /// ~0.9 s fixed plus ~80 ms per game (25 s for 300 games), a full scan costs 0.75 s for a
-        /// 300-game library and 1.5 s for a 3000-game library. The crossover is a handful of games;
-        /// this cut-off is deliberately above it so small batches — the Add Game dialog, a single
-        /// import — stay narrowly scoped to the games that actually changed.
+        /// catalog once per game; the full scan walks it once for the whole library.
+        ///
+        /// This is a SCOPE threshold, not a performance calibration (task 223, owner decision
+        /// 2026-12-08, option c). The offline measurement that first picked 20 used a fabricated
+        /// catalog; re-measured on the real one (4029 snapshot entries over the dev library,
+        /// ScanRouteBench) the entry-driven scan only becomes the cheaper route from about 250-350
+        /// renamed games, so batches of 21..~250 pay roughly 330% more wall-clock for the same
+        /// batch. The constant stays because what it buys is scope: a full scan refreshes the whole
+        /// library, so a bulk rename also fixes stale tags elsewhere, while the per-game route
+        /// touches only the batch. Wall-clock is the accepted price of that refresh. The crossover
+        /// scales with catalog size, so no static constant tracks it; if wall-clock ever matters
+        /// more than that refresh, compute the cutoff from the entry count at drain time.
         /// </summary>
         internal const int MaxPerGameScanBatch = 20;
 
