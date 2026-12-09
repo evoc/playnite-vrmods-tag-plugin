@@ -254,12 +254,38 @@ namespace Playnite.VRMods
                 _logger.Warn("VRMod Tag Service: a scan is already in progress; skipping this one (concurrent scans are serialized to protect the shared tag/index state). ");
                 return null;
             }
+            ScanStateChanged?.Invoke(this, EventArgs.Empty);
             return new ScanGateLease(this);
+        }
+
+        /// <summary>
+        /// True while the single-scan gate is held, by any trigger - settings, menu, startup,
+        /// scheduled. The settings view model binds to it, so a background scan is visible in the
+        /// UI and a second scan is refused while one runs.
+        /// </summary>
+        public bool IsScanRunning => Volatile.Read(ref _scanInFlight) == 1;
+
+        /// <summary>
+        /// Raised when the single-scan gate is taken or released, on the thread that held it.
+        /// The plugin forwards it to the settings view model, which marshals to the UI thread
+        /// (indicator, command gating, row refresh); nothing here assumes a UI.
+        /// </summary>
+        public event EventHandler? ScanStateChanged;
+
+        /// <summary>
+        /// Test seam: flips the gate and raises the same event the real paths raise, so the
+        /// view-model wiring can be tested without a library, a network or a scan.
+        /// </summary>
+        internal void SetScanInFlightForTests(bool value)
+        {
+            Volatile.Write(ref _scanInFlight, value ? 1 : 0);
+            ScanStateChanged?.Invoke(this, EventArgs.Empty);
         }
 
         private void ReleaseScanGate()
         {
             Interlocked.Exchange(ref _scanInFlight, 0);
+            ScanStateChanged?.Invoke(this, EventArgs.Empty);
             // New games may have been detected while this scan held the gate (their batch scan was
             // gate-skipped, or OnLibraryUpdated fired mid-scan). They must still be scanned, so
             // drain after the gate frees. No-op when nothing is pending.

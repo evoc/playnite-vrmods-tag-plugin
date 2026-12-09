@@ -158,6 +158,13 @@ namespace Playnite.VRMods
             // code that persists it is below. A scan is not a settings edit, so the service has to ask.
             _tagService.SettingsPersistRequested += PersistSettingsWhenServiceAsks;
 
+            // A background scan (menu, startup, scheduled) holds the same single-scan gate the
+            // settings button uses; forward the gate's state changes to the view model so the
+            // indicator, the command gating and the source rows follow it without user action.
+            // The view model is built above, before the service exists, so it cannot subscribe
+            // itself: the composition root wires it here.
+            _tagService.ScanStateChanged += (s, e) => _settingsViewModel.RefreshForScanStateChanged();
+
             // Subscribe to settings change events (cache refresh, timer restart, etc.)
             _settingsViewModel.PropertyChanged += OnSettingsChanged;
         }

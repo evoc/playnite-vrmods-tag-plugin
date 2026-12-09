@@ -67,10 +67,18 @@ namespace Playnite.VRMods
         }
 
         /// <summary>
-        /// True if a scan is currently in progress.
-        /// Used to disable the "Scan &amp; Review VR Mods" button during scans.
+        /// True while a scan is in progress: this view model's own scan, or any scan holding the
+        /// service's single-scan gate (menu, startup, scheduled). The settings UI disables its
+        /// scan commands on this and shows <see cref="ScanStateText"/> while it is true, so a
+        /// background scan is visible and cannot be doubled.
         /// </summary>
-        public bool IsScanning => _isScanning;
+        public bool IsScanning => _isScanning || _plugin.TagService.IsScanRunning;
+
+        /// <summary>
+        /// "Scanning…" while <see cref="IsScanning"/>, empty otherwise: bound beside the scan
+        /// buttons so a running background scan is visible without opening anything.
+        /// </summary>
+        public string ScanStateText => IsScanning ? "Scanning…" : string.Empty;
 
         /// <summary>
         /// One row per registered source (bound to the settings UI).
@@ -364,6 +372,30 @@ namespace Playnite.VRMods
         private void ExecuteFullScan() => RunScanOnBackground(() => _plugin.RunFullScanApplyOnly());
 
         /// <summary>
+        /// The service's gate fired (on whichever thread held it): refresh everything the UI
+        /// reads from scan state - source rows, decision lists, indicator, command gating - on
+        /// the UI thread when there is one, inline otherwise (unit tests construct without a UI).
+        /// The plugin wires this to the service's ScanStateChanged; the view model is built
+        /// before the service exists, so it cannot subscribe itself.
+        /// </summary>
+        internal void RefreshForScanStateChanged()
+        {
+            void Apply()
+            {
+                UpdateSourceRows();
+                RefreshDecisionLists();
+                OnPropertyChanged(nameof(IsScanning));
+                OnPropertyChanged(nameof(ScanStateText));
+                CommandManager.InvalidateRequerySuggested();
+            }
+
+            if (Application.Current != null)
+                Application.Current.Dispatcher.Invoke(Apply);
+            else
+                Apply();
+        }
+
+        /// <summary>
         /// Executes the "Review VR Mods" command: opens the review dialog for EVERY matched
         /// game (new + accepted + rejected) from the in-memory source cache, WITHOUT rescanning
         /// (the startup or an earlier scan populated the cache). Only on a cold start (no
@@ -387,6 +419,8 @@ namespace Playnite.VRMods
                 _isScanning = true;
             }
 
+            OnPropertyChanged(nameof(IsScanning));
+            OnPropertyChanged(nameof(ScanStateText));
             CommandManager.InvalidateRequerySuggested();
             System.Threading.Tasks.Task.Run(() =>
             {
@@ -402,6 +436,8 @@ namespace Playnite.VRMods
                     }
                     Application.Current?.Dispatcher.Invoke(() =>
                     {
+                        OnPropertyChanged(nameof(IsScanning));
+                        OnPropertyChanged(nameof(ScanStateText));
                         UpdateSourceRows();
                         RefreshDecisionLists();
                         CommandManager.InvalidateRequerySuggested();
