@@ -43,8 +43,8 @@ each rule, is in the file named at the end.
   rejects the package (`agents/release.md`)
 - The version is the git tag `vX.Y.Z`; the `Version:` in `source/extension.yaml`
   is a placeholder that packaging overwrites (`agents/release.md`)
-- Every push to `main` is a release; feature branches are built locally, never
-  released (`agents/release.md`)
+- Releases are manual: run the release workflow from the Actions tab; feature
+  branches are built locally, never released (`agents/release.md`)
 - Fix warnings, do not suppress them; where the SDK forces a suppression, use
   `#pragma warning disable` plus a reason comment (`agents/build-and-test.md`)
 - No substring matching in the matcher: a proper substring scores `-1`
@@ -82,7 +82,6 @@ source/                       # The plugin (Playnite.VRMods.csproj, net462, WPF)
 ├── BaseVrModParser.cs       # Shared HTTP fetch + name-match helpers for parsers
 ├── VrModHelp.cs             # Help button (opens the docs/README.md shipped in the package)
 ├── WebUrl.cs                # http(s) URL validation helper
-├── HttpHostGate.cs          # Per-host request queue, global in-flight cap, crawl-delay spacing
 ├── RobotsPolicy.cs          # One robots.txt lookup per host per run → Crawl-delay (pace, not path rules)
 ├── MatchDecision.cs         # Accepted / Rejected / Pending
 ├── VrModReviewMatchEntry.cs # Review dialog row model
@@ -93,7 +92,7 @@ source/                       # The plugin (Playnite.VRMods.csproj, net462, WPF)
 ├── VrModUpdateLog.cs        # The plugin's own update log file: format, budgets, read, clear
 ├── VrModUpdateLogger.cs     # Wraps Playnite's logger: every line there, INFO/WARN/ERROR here
 ├── VrModUpdateLogView.xaml(.cs) # Log window: read-only body, Copy, Open in editor, Delete log
-├── Parsers/                 # One parser per source (12 files, see below)
+├── Parsers/                 # One parser per source (15 files, see below)
 ├── Settings/VrModSettingsView.xaml(.cs)  # Settings page (Sources grid + scan settings + plugin updates)
 ├── Styles/PlayniteTheme.xaml# Playnite-like WPF styles
 ├── Properties/AssemblyInfo.cs   # InternalsVisibleTo(tests) only (no version here)
@@ -134,12 +133,12 @@ tests/                      # Playnite.VRMods.Tests.csproj (NUnit + NSubstitute)
 
 ```
 
-Parsers (in the source ranking from external-references.md; `SteamCuratorParser`
-is one file, instantiated twice — once per Steam curator): `PcvrCentralParser`,
-`UeVrProfilesParser`, `RototRobotVrModParser`, `MrNlceHubParser`,
-`CompoundVrParser`, `MrSurvivorHubParser`, `SteamCuratorParser`,
-`ReFrameworkParser`, `Flat2VrParser`, `VorpXParser`, `LukeRossParser`,
-`UnflatVrParser`.
+Parsers (one file per parser; `SteamCuratorParser` is instantiated twice —
+once per Steam curator): `PcvrCentralParser`, `UeVrProfilesParser`,
+`MyUevrParser`, `UevrHubParser`, `PcvrGamerHubParser`, `RototRobotVrModParser`,
+`UnflatVrParser`, `MrNlceHubParser`, `CompoundVrParser`, `MrSurvivorHubParser`,
+`SteamCuratorParser`, `ReFrameworkParser`, `Flat2VrParser`, `VorpXParser`,
+`LukeRossParser`.
 
 ## The guide, by file
 

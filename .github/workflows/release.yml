@@ -1,4 +1,5 @@
-# Release: every push to main is a release.
+# Release: manual only - run this workflow from the Actions tab when a
+# release is wanted. Nothing here triggers on a push.
 #
 # Versioning (Conventional Commits, configured in GitVersion.yml; measured
 # with the pinned GitVersion 6.8.2 rather than read off the regexes):
@@ -6,11 +7,11 @@
 #   - exactly one increment per release, however many commits landed since
 #     the last tag: chore + docs + fix together -> patch once, not 3 times
 #   - patch is a floor, not a reward: any commit at all bumps it, so a
-#     chore-only push (a Dependabot merge) still ships a new release
+#     chore-only merge still ships a new release when one is run
 #   - the commit messages only escalate that floor:
 #       feat: (any scope)                     -> minor (1.0.6 -> 1.1.0)
 #       <type>!: or a BREAKING CHANGE: footer -> major (1.x  -> 2.0.0)
-#   - no prereleases: every push to main is a real, stable release
+#   - no prereleases: every release is a real, stable one
 #   - feature branches are built locally, never released
 #
 # The windows-latest runner is required: the plugin targets .NET Framework
@@ -18,8 +19,8 @@
 #
 # Third-party Actions are pinned to full commit SHAs, not moving tags. A tag
 # name (`@v4`) is a ref somebody else can move: whoever controls that repo can
-# point it at different code, and this job runs on every push to main with
-# `contents: write` and packages what it produces into the .pext users install.
+# point it at different code, and this job runs with `contents: write` and
+# packages what it produces into the .pext users install.
 # A SHA names the exact code that ran. Dependabot (.github/dependabot.yml) is
 # what keeps these pins current; the comments after each pin say which release
 # the SHA is, so a bump is reviewable as a diff instead of a magic number. The

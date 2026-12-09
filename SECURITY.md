@@ -130,9 +130,10 @@ this plugin runs on user machines against attacker-chosen websites.
   and what the plugin wrote into the library as a result.
 
 Expected handling: an acknowledgement within a week, and a fixed release (a
-patch bump, released the same way as everything else: a push to `main`) as
-soon as the fix is verified. Fixes for anything that can write into the library
-are shipped without waiting for the next feature round.
+patch bump, released the same way as everything else: a manual run of the
+release workflow) as soon as the fix is verified. Fixes for anything that
+ can write into the library are shipped without waiting for the next feature
+ round.
 
 ## Scope of "secure" here
 

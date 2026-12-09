@@ -30,11 +30,12 @@ because it pushes the version tag it creates:
   the shipped artifact judged the merge commit, which is a different tree
   whenever base and head have diverged (measured from this repo's own run
   records for PR #6: 9268491d193b versus 2a28664a93e1).
-- `.github/workflows/release.yml` (push to main), in the order the steps
-  run: fetch history by named refspec -> vulnerable-package gate (both
-  projects) -> code-analysis gate -> test gate -> resolve version + tag ->
-  `Build-Release.ps1` -> GitHub release with the `.pext` attached and its
-  SHA-256 in the body. The gates run **before** the tag is created: the tag
+- `.github/workflows/release.yml` (manual: Actions tab → Run workflow),
+  in the order the steps run: fetch history by named refspec ->
+  vulnerable-package gate (both projects) -> code-analysis gate -> test
+  gate -> resolve version + tag -> `Build-Release.ps1` -> GitHub release
+  with the `.pext` attached and its SHA-256 in the body. The gates run
+  **before** the tag is created: the tag
   is the version, so a tag pushed before a gate has run has already consumed
   that version number, named a commit that was never shipped, and become the
   base the next release measures its version and its notes against. The tag

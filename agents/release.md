@@ -47,12 +47,12 @@
   the next release 1.0.0). `-Offline` with `-Version` does nothing and says so;
   `-DistDir` names a folder without making the build release-shaped.
 - **Releasing (GitHub Actions)** — `.github/workflows/release.yml` runs
-  on every push to main on `windows-latest` (net462/WPF builds only on
-  Windows): computes the next version from the Conventional Commits since
+  manually, from the Actions tab, on `windows-latest` (net462/WPF builds only
+  on Windows): computes the next version from the Conventional Commits since
   the last tag (config in `GitVersion.yml`; measured on GitVersion 6.8.2,
-  not inferred from the regexes: one increment per push, patch is the
-  floor — a chore-only push still ships the next patch — and `feat:`→minor
-  or `<type>!:`/`BREAKING CHANGE:`→major escalate it; first push without
+  not inferred from the regexes: one increment per run, patch is the
+  floor — a chore-only merge still ships the next patch — and `feat:`→minor
+  or `<type>!:`/`BREAKING CHANGE:`→major escalate it; a run without
   any tag→1.0.0), creates+pushes the tag `v<version>`, runs the full
   test suite, packages with `tools/Build-Release.ps1 -Version <version>`,
   and attaches `dist/VRMod.Tags-<version>.pext` to the GitHub Release.
@@ -62,7 +62,7 @@
   file, asset and URL are named the same way only if the file is spelled
   that way first. `fail_on_unmatched_files: true` is set because the
   action's default is to publish anyway when the `files:` glob matches
-  nothing. **Every push to main is a release** — no prereleases; feature
+  nothing. **Releases are manual** — no prereleases; feature
   branches are built locally, never released. **`main` is not pushable.** Any
   client, any account: `! [remote rejected] main -> main (push declined due to
   repository rule violations)`, "Changes must be made through a pull request".
@@ -81,7 +81,8 @@
   the type. What the team calls STE-100 (ASD-STE100 Simplified
   Technical English) is for prose addressed to people - docs, PR
   bodies, agent reports: short active sentences, one idea per
-  sentence, plain words. Manual re-runs: "Run workflow" with an optional explicit
+  sentence, plain words. The run is started from the Actions tab:
+  "Run workflow", optionally with an explicit
   version, which has to be 3-part (a 4-part value would tag a version
   `git describe` matches but GitVersion does not count). Before resolving
   anything the workflow refuses a repo holding a version-shaped tag that is
