@@ -41,6 +41,14 @@ That input is not trusted, and the threat model the code is written against:
   and honouring that would silently switch sources off and leave the user
   with an empty tag set and no explanation. Reading the file for its load
   request and not the path rules is a stated position, not an oversight.
+- **One bundled third-party credential, stated as a stopgap.**
+  `UeVrProfilesParser` carries a Firebase web API key as a hardcoded fallback
+  for the briefly-unreachable case where the source's own bundle will not
+  answer. A Firebase web key is public by design: it identifies the Google
+  project, not a user, and grants nothing beyond what the site's own page
+  already exposes to every browser that loads it. The live bundle wins
+  whenever it answers, and the parser says all of this in its own header. It
+  is not a secret being kept, and it is not a control being claimed.
 
 ## The plugin's own update check
 
