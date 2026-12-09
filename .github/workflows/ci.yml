@@ -3,9 +3,12 @@
 #
 # This file replaces .github/workflows/commitlint.yml, which ran the message
 # and format gates on a different commit than the release job builds and
-# tests. Measured from this repo's own run records: PR #6's Commitlint job
+# tests. Measured from this repo's own run records, from before the repository's
+# current PR and run numbering: the PR in question's Commitlint job
 # (pull_request event) checked out 9268491d193b, while the Release job for the
-# same PR checked out 2a28664a93e1 - GitHub's merge commit. So the format gate
+# same PR checked out 2a28664a93e1 - GitHub's merge commit. Those ids are not
+# resolvable in a current clone (PR #6 here is a different pull request); the
+# measurement stands on its own records. So the format gate
 # judged the PR tip while the analyzer gate, the tests, the shipped .pext and
 # the release tag all judged the merge commit, which is a different tree
 # whenever base and head have diverged. Running every gate here means the

@@ -1152,7 +1152,10 @@ namespace Playnite.VRMods
         /// The one answer to "is this listing this game": a Steam App ID both of them claim, or a name
         /// score that reaches the threshold with no App ID disagreement between them. The game-driven
         /// paths ask this directly; the entry-driven paths reach the same rules through
-        /// <see cref="FindGamesByIndex"/>, which is the same rules with the indexes attached.
+        /// <see cref="FindGamesByIndex"/>. The index is not a free pass: it attaches the
+        /// best-name-family rule (a listing resolves to one name family), so the entry-driven route
+        /// is narrower than the game-driven one - architecture.md, "Why the two routes can tag
+        /// different games", names the divergence and which side the user rule sits on.
         /// </summary>
         /// <summary>
         /// Length bound over both keys a game offers: its own name, and its name without a re-release tail

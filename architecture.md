@@ -332,6 +332,36 @@ sequenceDiagram
     Note over P,S: Pending matches from a single-game scan are auto-applied (tags now, decision stays Pending — not accepted, no source link), not shown in a dialog
 ```
 
+### Why the two routes can tag different games
+
+They implement different matching semantics, and the difference is
+one-directional. The per-game route (`ScanGameCore`) scores every listing
+against the one game being scanned, so a pairing matches when its name score
+reaches the threshold, an App ID agrees, or a decision exists. The
+entry-driven route resolves each listing through `FindGamesByIndex`, which
+constrains a listing to a single name family: every game sharing the entry's
+exact normalized name — and when one exists that is all it returns, fuzzy
+candidates are never considered — otherwise the games sharing its single
+best-scoring normalized name, plus App-ID claimants and confirmed decisions.
+
+A pairing (listing, game) whose game name is neither the listing's exact key
+nor its best key, and which shares no App ID and carries no decision, is
+therefore tagged — or offered for review — by the per-game route and never
+seen by the entry-driven one. `ScanRouteBench` measured the shape on the real
+catalog and library: with renames that leave the name text unchanged the
+per-game route tagged 14 against 13, 29 against 28 and 44 against 41 at N =
+200, 300 and 450 renamed games — a surplus of one to three games per run.
+
+The user rule the plugin states — a listing belongs to the family of its best
+name, and different titles are never grouped — is the entry-driven route's
+semantics, so the per-game surplus is the over-match rather than the
+entry-driven route losing matches: every pairing the entry-driven route makes
+also scores above threshold for the per-game route, making the per-game set a
+superset. The divergence was unexplained until task 197 closed it; whether
+`ScanGameCore` should honour the family rule too (it holds the index during a
+scan) is task 222, a product decision about fuzzy near-misses between
+different titles.
+
 ---
 
 ## Matching (no substring)

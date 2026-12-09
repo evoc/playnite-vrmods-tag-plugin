@@ -21,7 +21,9 @@ because it pushes the version tag it creates:
   assembly version stamp has no place in a review, and on the PR merge ref
   (shallow, no tags, branch name `pull/N/merge`) GitVersion 6.8.2 calls
   the branch orphaned and throws `No base versions determined` (measured
-  on run 42034123457) - version calculation is the release job's job,
+  on run 42034123457, from before this repository's current run and PR
+  numbering; the id is not resolvable in a current clone) - version calculation
+  is the release job's job,
   where `main` and its tags are fetched first.
   Every PR gate lives in this one job, on the commit GitHub actually built
   for the PR (`github.sha`, the merge commit), so what gets reviewed is the
@@ -29,7 +31,8 @@ because it pushes the version tag it creates:
   and format gates judged the PR tip while the analyzer gate, the tests and
   the shipped artifact judged the merge commit, which is a different tree
   whenever base and head have diverged (measured from this repo's own run
-  records for PR #6: 9268491d193b versus 2a28664a93e1).
+  records for the PR in question; the ids predate the repository's current
+  numbering and are not resolvable here: 9268491d193b versus 2a28664a93e1).
 - `.github/workflows/release.yml` (manual: Actions tab → Run workflow),
   in the order the steps run: fetch history by named refspec ->
   vulnerable-package gate (both projects) -> code-analysis gate -> test
