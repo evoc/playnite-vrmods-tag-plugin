@@ -35,11 +35,12 @@
     <Window.Resources>
         <ResourceDictionary>
             <!--
-                Close-only clone of the review dialog's VrWindowStyle: the same Playnite
-                window chrome (themed background, 1px border, WindowChrome title bar with
-                the Marlett-glyph close button), minus the minimize/maximize buttons a
-                read-only dialog doesn't need. Every brush and the WindowBarButton style are
-                Playnite theme resources resolved at runtime.
+                Clone of the review dialog's VrWindowStyle: the same Playnite window chrome
+                (themed background, 1px border, WindowChrome title bar) with the Marlett-glyph
+                minimize, maximize/restore and close buttons. The maximize control was added on
+                owner request (2026-12-09): a long run log is awkward in a fixed-size window,
+                and the dialog resizes, so it should be able to fill the screen. Every brush and
+                the WindowBarButton style are Playnite theme resources resolved at runtime.
             -->
             <Style x:Key="VrLogWindowStyle" TargetType="Window">
                 <Setter Property="Background" Value="{DynamicResource WindowBackgourndBrush}" />
@@ -66,7 +67,13 @@
                                                 <TextBlock Text="{TemplateBinding Title}" DockPanel.Dock="Left" Margin="10,3,0,0" VerticalAlignment="Center"
                                                            Opacity="0.75" Style="{DynamicResource BaseTextBlockStyle}" x:Name="PART_TextTitle" />
                                                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="0,3,5,0">
-                                                    <Button Style="{DynamicResource WindowBarButton}" Content="r" x:Name="PART_ButtonClose" Click="CloseButton_Click"/>
+                                                    <Button Style="{DynamicResource WindowBarButton}" Content="0" x:Name="PART_ButtonMinimize" Click="MinimizeButton_Click"/>
+                                                    <Button Style="{DynamicResource WindowBarButton}" Content="1" x:Name="PART_ButtonMaximize" Click="MaximizeButton_Click"/>
+                                                    <!-- IsCancel, like the review and update dialogs'
+                                                         close/cancel buttons: Esc closes the dialog, as
+                                                         every other dialog here does (owner report,
+                                                         2026-12-09). The close button below carries it. -->
+                                                    <Button Style="{DynamicResource WindowBarButton}" Content="r" x:Name="PART_ButtonClose" Click="CloseButton_Click" IsCancel="True"/>
                                                 </StackPanel>
                                             </DockPanel>
                                         </DockPanel>

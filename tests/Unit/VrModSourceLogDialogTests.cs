@@ -65,6 +65,30 @@ namespace PlayniteVRMods.Tests.Unit
 
         [Test]
         [Apartment(ApartmentState.STA)]
+        public void ChromeOffersMinimizeAndMaximize_ThatDriveWindowState()
+        {
+            // Owner request, 2026-12-09: long run logs are awkward in a fixed-size window, so
+            // the chrome gained minimize and maximize/restore next to close. Marlett glyphs:
+            // 0 minimize, 1 maximize, 2 restore.
+            // The buttons live inside the control template, and a construction-only test cannot
+            // reach template names headlessly, so the test drives the handlers the buttons are
+            // wired to - the logic itself - and the live dialog is the proof of the wiring.
+            var dialog = new VrModSourceLogDialog(SourceName, null);
+
+            Assert.That(dialog.WindowState, Is.EqualTo(WindowState.Normal));
+
+            dialog.MaximizeButton_Click(null, null!);
+            Assert.That(dialog.WindowState, Is.EqualTo(WindowState.Maximized));
+
+            dialog.MaximizeButton_Click(null, null!);
+            Assert.That(dialog.WindowState, Is.EqualTo(WindowState.Normal));
+
+            dialog.MinimizeButton_Click(null, null!);
+            Assert.That(dialog.WindowState, Is.EqualTo(WindowState.Minimized));
+        }
+
+        [Test]
+        [Apartment(ApartmentState.STA)]
         public void NeverScannedSource_ShowsTheHintAndNothingElse()
         {
             var dialog = new VrModSourceLogDialog(SourceName, null);
