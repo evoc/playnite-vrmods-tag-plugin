@@ -602,10 +602,10 @@ path like any other row, which is the only way a suggestion becomes a match.
   a name-shaped key only happens when the source names listings; the
   listing's display name is what the review surface shows, never the key.
   Because the key is identity, a rename does not resurrect an answered
-question: `TryRekeyDecision` (`VrModTagSettings.cs:907`) moves the
+question: `TryRekeyDecision` (`VrModTagSettings.cs:965`) moves the
 decision, its timestamp and its tag baseline to the new key on the scan
 that first sees the listing, and legacy name-shaped keys are migrated
-  once (`RemoveLegacyNameKeyedDecisions`, `:1120`). Identity changes the
+  once (`RemoveLegacyNameKeyedDecisions`, `:1178`). Identity changes the
   **key**, not how a listing is **found**: an App-ID listing still goes
   through name matching when the library has no Steam link for it (see
   **Matching**). A source that only names listings keeps a name-shaped
@@ -621,14 +621,14 @@ that first sees the listing, and legacy name-shaped keys are migrated
   that decision recorded; only an **Accepted** decision carries this
   baseline), and `DecisionTimestamps` (key → ISO 8601 UTC stamp). All
 three are published copy-on-write on every change (`SetDecisionByKey`
-`VrModTagSettings.cs:775`, `ClearDecisionByKey` `:810`) so a walker
+`VrModTagSettings.cs:833`, `ClearDecisionByKey` `:868`) so a walker
   never sees a half-written map; code that enumerates decisions
-  while a scan may write takes `SnapshotMatchDecisions` (`:651`).
+  while a scan may write takes `SnapshotMatchDecisions` (`:709`).
 - **The stamp** is created on first record of the pair
-  (`EnsureDecisionTimestampUtc`, `VrModTagSettings.cs:1498`) and
+  (`EnsureDecisionTimestampUtc`, `VrModTagSettings.cs:1556`) and
   feeds the dialog's `Saved at` column. Every decision write
 **overwrites** it with the write time (`SetDecisionByKey`,
-`VrModTagSettings.cs:775-803`, stamp written at `:784`), so for
+`VrModTagSettings.cs:833-861`, stamp written at `:836`), so for
   a decided pair it is the last decision time, not the discovery
   time. There is no 5-minute first-seen rule anywhere in the code.
 - **Tag presence** ⟺ an Accepted decision, **or** a Pending match a scan
@@ -637,7 +637,7 @@ three are published copy-on-write on every change (`SetDecisionByKey`
   category (+ facet) tags; reverting to Pending clears the decision and
   removes the tags; Rejected removes the tags and clears the decision.
   Scans never write a Pending decision — the only decision writes in the
-  codebase are the review dialog's Save (`VrModReviewDialog.xaml.cs:449`).
+  codebase are the review dialog's Save (`VrModReviewDialog.xaml.cs:470`).
 - **What does NOT persist:** the review dialog's in-memory `Status`
   edits are only persisted when the user clicks **Save** in the dialog.
   A pending auto-apply (no review callback) applies tags but stores no
@@ -1376,7 +1376,7 @@ private void RemoveStaleTags(HashSet<Guid> currentMatches);
   this plugin): clears decisions, removes all `VRMod*` tags and
   source links, and deletes the `VRMod*` tag definitions. The
   **settings file is deleted by the plugin**, in the statement right
-  after (`DeletePluginSettingsFile()`, `VrModTagPlugin.cs:407`) —
+  after (`DeletePluginSettingsFile()`, `VrModTagPlugin.cs:2074`) —
   the service never touches it. See **Uninstall cleanup** above.
 
 ### Plugin — `VrModTagPlugin`
@@ -1613,8 +1613,8 @@ public class VrModTagSettings
 }
 ```
 
-Every accessor is `*ByKey` — from `GetDecisionByKey` (`VrModTagSettings.cs:746`)
-to `ClearDecisionsByKey` (`:875`). Callers build the key with
+Every accessor is `*ByKey` — from `GetDecisionByKey` (`VrModTagSettings.cs:804`)
+to `ClearDecisionsByKey` (`:933`). Callers build the key with
 `VrModNameMatcher.MakeDecisionKey(sourceId, listingIdentity, gameId)` and pass it
 in. There is no
 `(sourceId, sourceGame, gameId)` overload, no `DecisionEntry` type, and no
@@ -1800,18 +1800,18 @@ a `ScrollViewer` wrapping a `StackPanel MaxWidth="980"`.
   the per-host politeness pause, the new-game debounce and batch
   size (`DefaultNewGameDebounceMs` `:224` 5 s, `MaxPerGameScanBatch` `:238` 20),
   and the Playnite notification an automatic scan leaves
-  behind (`ShowAutoScanNotification`, `VrModTagPlugin.cs:1122`).
+  behind (`ShowAutoScanNotification`, `VrModTagPlugin.cs:1125`).
 - **Per-source status.** `SourceStatuses` is a
   `Dictionary<string, SourceStatus>` keyed by the lowercased source Id
-(`VrModTagSettings.cs:400`, keyed at `VrModTagService.cs:574`);
-`SourceStatus` (`VrModTagSettings.cs:1677`) carries `LastScanTime`,
+(`VrModTagSettings.cs:458`, keyed at `VrModTagService.cs:574`);
+`SourceStatus` (`VrModTagSettings.cs:1735`) carries `LastScanTime`,
   `LastResult`, `LastEntryCount`, `LastError`, `LastChangeId`, `LastTagCount`
   / `LastTagCountApplied`, `LastLinkCount` / `LastLinkCountApplied`,
   `LastRunLog`. The whole record is `[DontSerialize]`: it lives
   in memory only, so "Never scanned" after a Playnite restart does
-  not mean the source was never scanned. `VrModSourceRowViewModel`
-  (`VrModSourceRowViewModel.cs:54`; the strings it exposes are
-  `:201-240`) renders it as two strings: `StatusText` — `Never scanned`
+not mean the source was never scanned. `VrModSourceRowViewModel`
+(`VrModSourceRowViewModel.cs:54`; the strings it exposes are
+`:167-205`) renders it as two strings: `StatusText` — `Never scanned`
   / `Error: {message}` / `No data: last scan {time} returned 0 entries`
   / `Last scan: {time}` — used as the cell tooltip and as the input to the
   dot's colour; and `StatusShort` — `Never scanned` / `Error` / `No data`
@@ -1820,7 +1820,7 @@ a `ScrollViewer` wrapping a `StackPanel MaxWidth="980"`.
   orange-ish), deliberately neither the success nor the failure colour.
 - **The Log column** opens a per-source last-run
   dialog (`VrModSourceLogDialog.xaml(.cs)`, opened by
-  `VrModSettingsView.xaml.cs:79-89`, modal, owned by Playnite's window):
+  `VrModSettingsView.xaml.cs:178-204`, modal, owned by Playnite's window):
   scan time, result, entries, tags found/applied, links found/applied,
   the parser's run log (capped at `BaseVrModParser.MaxRunLogLines = 400`),
   the error message, and a "not scanned yet" state. It exists so a failed
