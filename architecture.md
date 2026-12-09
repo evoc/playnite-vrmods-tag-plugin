@@ -100,10 +100,10 @@ check exists to stop a parser forwarding raw page text (a mod title, an HTML
 fragment, a 200-character description) from becoming a tag in the user's
 library (`IsValidTagName`, `VrModCategories.cs:220`). An off-vocabulary value
 is **dropped and reported**: `DropUnknownFeatureValues`
-(`VrModTagService.cs:369`) collects them with `UnknownTagValues`
+(`VrModTagService.cs:447`) collects them with `UnknownTagValues`
 (`VrModCategories.cs:198`), removes them from the entry, logs the dropped
 values, and puts the same line in that source's run log
-(`VrModTagService.cs:369-390`) — so a site renaming its categories shows up in
+(`VrModTagService.cs:447-468`) — so a site renaming its categories shows up in
 the log instead of looking like games quietly losing category tags. See also
 **Source category allow-lists** below.
 
@@ -165,7 +165,7 @@ with no first-match-wins category collapse (see the RototRobot fix below).
 | Scan | Method | Trigger | Result surface |
 | --- | --- | --- | --- |
 | **Full scan** | `VrModTagService.RunFullScanAsync` | Scan timer; Playnite startup (`OnApplicationStarted` runs a full library scan at every desktop-mode start, `VrModTagPlugin.cs:304`; the plugin declines fullscreen entirely); the **Full Scan** and **Review VR Mods** buttons, which live on the plugin's own settings page — Playnite shows that page under **Add-ons → Extensions settings** for this plugin; the plugin defines no Playnite `CommandDefinition`s | Timer → a Playnite **notification**. **Full Scan** → tags applied (no dialog). **Review VR Mods** → the **review dialog** built from the source cache (no scan); only a cold cache falls back to a full scan with `reviewAll: true`. |
-| **New-game scan** | `VrModTagService.ScanGamesAsync` (batch; `ScanGameAsync` is the one-game case) | Two paths: `OnLibraryUpdated` → `NotifyLibraryUpdated` (diff against the known-game baseline), **and** the service's own `Database.Games.ItemCollectionChanged` / `ItemUpdated` subscriptions (`VrModTagService.cs:3024-3025`) — the latter is what catches a manually added game, which never raises `OnLibraryUpdated`. Batches are debounced 5 s (`DefaultNewGameDebounceMs`); more than `MaxPerGameScanBatch = 20` games in one batch runs **one full library scan** instead of a per-game scan. | Pending matches are **auto-applied** (tags written now, no dialog) — a game appearing in the library is not a moment to interrupt the user. The decision stays **Pending** (defined below). |
+| **New-game scan** | `VrModTagService.ScanGamesAsync` (batch; `ScanGameAsync` is the one-game case) | Two paths: `OnLibraryUpdated` → `NotifyLibraryUpdated` (diff against the known-game baseline), **and** the service's own `Database.Games.ItemCollectionChanged` / `ItemUpdated` subscriptions (`VrModTagService.cs:3214-3215`) — the latter is what catches a manually added game, which never raises `OnLibraryUpdated`. Batches are debounced 5 s (`DefaultNewGameDebounceMs`); more than `MaxPerGameScanBatch = 20` games in one batch runs **one full library scan** instead of a per-game scan. | Pending matches are **auto-applied** (tags written now, no dialog) — a game appearing in the library is not a moment to interrupt the user. The decision stays **Pending** (defined below). |
 
 > **"Auto-applied", precisely (single-game scan):** the match's **tags** are
 > written to
@@ -379,7 +379,7 @@ auto-apply hint, not a filter on what the user is shown.
 
 `VrModNameMatcher` is a static utility shared by the service and
 every parser; it only scores name pairs. The tiers themselves are
-the service's lookup, `FindGamesByIndex` (`VrModTagService.cs:1206`),
+the service's lookup, `FindGamesByIndex` (`VrModTagService.cs:1287`),
 and **a plain substring is never a match** (this is what eliminates
 the sequel false positives — `hl` must not match "Half-Life 2"):
 
@@ -453,7 +453,7 @@ the sequel false positives — `hl` must not match "Half-Life 2"):
    wording qualifies (`VrModNameMatcher.EditionTailWords` `:841` and
    `StripEditionTail`
 (`VrModNameMatcher.cs:945`), through `VrModTagService.EditionTailVariant`
-   `VrModTagService.cs:907`): the cut runs back from the last token,
+   `VrModTagService.cs:985`): the cut runs back from the last token,
    needs at least one edition
    word, and stops at the first word that is not packaging (`Thief Gold`
    keeps `gold`, `Outer Wilds` keeps `wilds`). Extra key, never a rewrite,
@@ -479,7 +479,7 @@ names; `MakeDecisionKey` builds the persistence key (see below).
 The **other direction** — which cached entries could match a given
 game, which is what the review dialog and the reconciliation passes
 ask — does not scan names at all. It queries the catalog index
-(`GetCachedEntriesForGame`, `VrModTagService.cs:5007`) under each
+(`GetCachedEntriesForGame`, `VrModTagService.cs:5197`) under each
 key the game goes by (`GameKeysForLookup`, `:5000`: the name
 as written, plus the name without a re-release tail where it has
 one), whose prunes are derivations of the matcher's own: a length
@@ -635,7 +635,7 @@ path like any other row, which is the only way a suggestion becomes a match.
   `VrModNameMatcher.MakeDecisionKey` → `"{sourceId}||{identity}||{gameId:D}"`
   (`VrModEntry.cs:488-489`, `VrModNameMatcher.cs:714-718`). In the service
   every read, write and clear of a mapping goes through one funnel,
-  `EntryDecisionKey` (`VrModTagService.cs:2333`). The middle component is
+  `EntryDecisionKey` (`VrModTagService.cs:2523`). The middle component is
   the listing's **identity** (`VrModEntry.DecisionKeyComponent`, computed
   at `VrModEntry.cs:451`, documented at `:418-450`): `steam:<App ID>`,
   else `url:<host><path>`, else the name. So a listing that keeps its
@@ -1044,7 +1044,7 @@ obvious from the code and that have caused bugs before.
     `directorial`) and its four fillers (`the`, `of`, `game`, `year`) are
     **already** in that set, so the stated reason for the change is already
     met. `mod` is not in it, and adding it would not change any match:
-    `VrModTagService.cs:1457` admits `SameProduct` **and** `NeedsALook`
+    `VrModTagService.cs:1605` admits `SameProduct` **and** `NeedsALook`
     as candidates, so a verdict only re-ranks a candidate (`:1522`) and
     rewords the reason shown to the user (`:1582`). On this library a
     standalone `mod` token appears in **6 of 2 520** names and every one of
@@ -1063,7 +1063,7 @@ obvious from the code and that have caused bugs before.
   **stale-tag removal is skipped if ANY enabled source failed** — otherwise a
   transient fetch failure would look like "every game from that source is now
   unmatched" and delete real tags. `failedSources` is incremented only on a
-  fetch exception and on a cancellation (`VrModTagService.cs:506`, `:514`, in
+  fetch exception and on a cancellation (`VrModTagService.cs:584`, `:592`, in
   `FetchAllEnabledSourcesAsync`), and `RunFullScanAsync` then skips stale-tag
   removal, feature reconciliation and source-link reconciliation for the
   whole run (`:1734-1744`, links at `:1875`). A **disabled** source is not
@@ -1079,7 +1079,7 @@ obvious from the code and that have caused bugs before.
 - **Scans never run concurrently.** Every tag-mutating scan path (startup,
   the timer, the **Full Scan** button, the review-from-cache cold-start
   fallback, and the single-game scan on game install) goes through one
-  `TryBeginScan` lease (`VrModTagService.cs:248`) in `VrModTagService`: an
+  `TryBeginScan` lease (`VrModTagService.cs:254`) in `VrModTagService`: an
   `Interlocked.Exchange` flag (`_scanInFlight`) and a disposable lease —
   deliberately **no monitor**, because a held monitor would block a second
   caller and a second caller must return immediately. A coinciding trigger is
@@ -1095,7 +1095,7 @@ obvious from the code and that have caused bugs before.
   `MakeDecisionKey(sourceId, listingIdentity, gameId)` embeds the
   listing's App ID, else its page URL, and only a name when the
   source names listings (`DecisionKeyComponent`, `VrModEntry.cs:451`,
-  funnelled through `EntryDecisionKey`, `VrModTagService.cs:2333`)
+  funnelled through `EntryDecisionKey`, `VrModTagService.cs:2523`)
   plus the Playnite game's stable Id. So a source renaming a listing
 does **not** resurrect an answered question: `TryRekeyDecision`
 (`VrModTagSettings.cs:907`) moves the decision, its timestamp
@@ -1107,13 +1107,13 @@ does **not** resurrect an answered question: `TryRekeyDecision`
   importing the same title from several stores: a store duplicate is
   several Game rows with distinct Ids, and each carries its own decision
   (the review grid shows `Name (Store)` — and only for a name shared by
-  more than one game, `GetGameDisplayName`, `VrModTagService.cs:815`).
+  more than one game, `GetGameDisplayName`, `VrModTagService.cs:893`).
 - **The review dialog is row-level, not cell-level.** `DataGridCell.ColumnIndex`
   does not exist in this WPF version, so double-click handling is on
   the `DataGrid` (row). Rows are **one per mapping** — (source, listing
   identity, game Id) — and **category is in no key anywhere**: an entry
   with three categories is one row and one decision (`MakeReviewMatch`,
-  `VrModTagService.cs:2410`). The one row that is not a mapping is a
+  `VrModTagService.cs:2600`). The one row that is not a mapping is a
   **blocked listing's own line** (`IsBlockRow`): a block is a fact about a
   listing, not about a pairing, and a status cell can speak one fact — so
   the block gets a line, and the listing's pairing rows keep their own
@@ -1352,7 +1352,7 @@ source filters the enabled list.
 never add a second `.Where(s => s.IsEnabled)` in the service.
 
 **The only fetch seam is `FetchEntriesAsync()`.** The service's one call site
-is `GetEntriesAsync` (`VrModTagService.cs:313`), which calls it at `:324` once
+is `GetEntriesAsync` (`VrModTagService.cs:391`), which calls it at `:402` once
 per enabled source per scan and owns the cache and the per-source error
 isolation around it. A source that needs a *second* request per item —
 UnflatVR's phase 2 — pages inside its own `ParseEntries`, under the base
@@ -1470,7 +1470,7 @@ private void RunScheduledScan();                         // timer tick
   interactive install flow — but it is **not** the only add-game path:
   a game added through "Add game → Manually…" never raises it, and the
   service's own `Database.Games.ItemCollectionChanged` / `ItemUpdated`
-  subscriptions (`VrModTagService.cs:3024-3025`) are what catch those.
+  subscriptions (`VrModTagService.cs:3214-3215`) are what catch those.
 - The timer tick (`RunScheduledScan`) runs a background auto-scan
   (no progress window, notification only). The **Review VR Mods**
   button runs `RunReviewFromCache`: the review dialog opens straight
@@ -1737,7 +1737,7 @@ public class VrModReviewMatchEntry : INotifyPropertyChanged
 | `UeVrProfilesParser` | Firebase Firestore REST (web API key scraped from JS bundle; hardcoded fallback) | UEVR | includes Steam App IDs |
 | `ReFrameworkParser` | `raw.githubusercontent.com/praydog/REFramework/master/README.md` | REFramework | `Is6DOF = true` while README advertises 6DOF |
 | `PcvrCentralParser` | `pcvrcentral.com/mods` — decodes Next.js RSC payload (**temporary**, no stable API) | PCVR Central | per-game deep link in `SourceUrl`, Steam App ID |
-| `MrNlceHubParser` | `raw.githubusercontent.com/Mr-Nlce/PCVR-Mods-Installer-Hub/main/README.md` | PCVR Mods Hub | "Supported games" list |
+| `MrNlceHubParser` | README catalog plus install-script enrichment: API git tree, then the web tree page's JSON island, then README-only (tasks 224/225) | PCVR Mods Hub | "Supported games" list; the scripts carry Steam App IDs and titles the README lacks; pairing attaches them under three gates - exact, forced plus in-scan corroboration, contested/uncorroborated audited (task 230) |
 | `MrSurvivorHubParser` | `mrsurvivor-installers.com` catalog `<table>` | Mr Survivor | — |
 | `CompoundVrParser` | `compoundvr.com/games/` (flat-to-VR intelligence catalog) | CompoundVR (catalog) | per-game deep link `compoundvr.com/<slug>` |
 | `UnflatVrParser` | `unflatvr.com/steam-library-check/` — the whole catalogue arrives as one inline JSON island in that page | UnflatVR (catalog) + Quest / SteamFrame | one request for 715 hubs; Steam App ID on 602 of them; per-mod grade and platform shown in `AdditionalInfo`, never as a tag |
@@ -1844,7 +1844,7 @@ a `ScrollViewer` wrapping a `StackPanel MaxWidth="980"`.
   behind (`ShowAutoScanNotification`, `VrModTagPlugin.cs:1125`).
 - **Per-source status.** `SourceStatuses` is a
   `Dictionary<string, SourceStatus>` keyed by the lowercased source Id
-(`VrModTagSettings.cs:458`, keyed at `VrModTagService.cs:574`);
+(`VrModTagSettings.cs:458`, keyed at `VrModTagService.cs:652`);
 `SourceStatus` (`VrModTagSettings.cs:1735`) carries `LastScanTime`,
   `LastResult`, `LastEntryCount`, `LastError`, `LastChangeId`, `LastTagCount`
   / `LastTagCountApplied`, `LastLinkCount` / `LastLinkCountApplied`,
@@ -1863,7 +1863,7 @@ not mean the source was never scanned. `VrModSourceRowViewModel`
   dialog (`VrModSourceLogDialog.xaml(.cs)`, opened by
   `VrModSettingsView.xaml.cs:178-204`, modal, owned by Playnite's window):
   scan time, result, entries, tags found/applied, links found/applied,
-  the parser's run log (capped at `BaseVrModParser.MaxRunLogLines = 400`),
+  the parser's run log (capped at `BaseVrModParser.MaxRunLogLines = 10000`),
   the error message, and a "not scanned yet" state. It exists so a failed
   or empty source is readable on demand instead of only in a log file.
 
