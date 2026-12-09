@@ -302,6 +302,7 @@ against source, not against any particular library.
 | SpaceRoachVR | [spaceroachvr.com/vr-mods](https://spaceroachvr.com/vr-mods) | 19 flat-to-VR entries, every one of them already present in PCVR Central at mod level. Fresh, but nothing to gain. |
 | Beyond Flatscreen VR Mod Hub | [beyondflatscreen.vercel.app](https://beyondflatscreen.vercel.app/) | 107 games through a clean JSON API; all but one already covered, and the one net-new entry is a native-VR port. Best API of the candidates. |
 | Flat2VR Modding Group | [beastsaber.notion.site](https://beastsaber.notion.site/Flat2VR-Modding-Group-8eb9ae0535144eac843f428abb104de9) | Not published to the web: the URL answers 200 with Notion's generic marketing metadata and the public page API rejects anonymous reads. Unreachable without a workspace token. Worth revisiting if it ever goes public. |
+| UEVR Easy Injector (UEVRDeluxe) | [uevrdeluxe.org](https://uevrdeluxe.org) · [github.com/oduis/UEVRDeluxe](https://github.com/oduis/UEVRDeluxe) | Rejected on the owner's terms, not on quality: a curated UEVR profile database with supported games, actively maintained (V3510, 2026-11-24), but its backend is privately hosted on Azure and the README says do not use the backend database from other apps; the project is copyrighted, non-commercial use only (license NOASSERTION). A plugin source would be exactly the "other app" the terms forbid, so it is neither a source nor an open candidate. It stays listed in the README's related projects as a front end. |
 
 ## General game databases
 

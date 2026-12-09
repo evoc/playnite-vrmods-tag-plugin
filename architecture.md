@@ -179,6 +179,17 @@ with no first-match-wins category collapse (see the RototRobot fix below).
 > but **no
 > source link**.
 
+The cut-off is a **scope threshold, not a performance calibration** (task 223,
+owner decision 2026-12-08). Re-measured on the real catalog (4029 snapshot
+entries over the dev library) the entry-driven scan only becomes the cheaper
+route from about 250-350 renamed games, so batches of 21..~250 pay roughly
+330% more wall-clock for the same batch. The constant stays because what it
+buys is scope: a full scan refreshes the whole library, so a bulk rename also
+fixes stale tags elsewhere, while the per-game route touches only the batch.
+The crossover scales with catalog size, so no static constant tracks it; if
+wall-clock ever matters more than that refresh, the cutoff is computed from
+the entry count at drain time.
+
 The **Review VR Mods** button opens the review dialog **without scanning**:
 `VrModTagService.BuildReviewMatchesFromCache` recomputes the rows purely
 from the in-memory source cache — no network, no progress window — so

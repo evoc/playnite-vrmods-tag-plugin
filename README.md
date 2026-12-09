@@ -159,7 +159,7 @@ that tag the library the way this one does, installers and launchers
 for the mods themselves, and catalogues that publish the mod lists.
 All are independent codebases written by other people: this repository
 neither maintains nor audits them, and they share none of this
-plugin's matching code. Links and versions checked 31 October 2026.
+plugin's matching code. Links and versions checked 8 December 2026.
 
 ### Playnite add-ons that tag the library
 
@@ -190,8 +190,8 @@ Matcher][matcher] (SW-Fan1138), and VRMod Tags (this plugin).
 
 #### Human check before writing
 
-- VR Mod Tagger — Shows the change list and asks
-  first; optional review for similar-title matches
+- VR Mod Tagger — Shows the change list, **per game**, and asks
+  first; optional review for similar-title matches whose approvals are kept
 - PCVR Central Matcher — Applies on Sync; you create
   the `PCVR-Mod` and `PCVR-Native` tags yourself first
 - VRMod Tags — Writes nothing until you accept it;
@@ -205,15 +205,26 @@ Matcher][matcher] (SW-Fan1138), and VRMod Tags (this plugin).
 
 #### Getting rid of it
 
-- VR Mod Tagger — **Undo last run**
+- VR Mod Tagger — **Undo last run**, and a **tagging
+  history** view: which games were tagged or untagged on which date, newest
+  first, searchable; undoing a run also removes it from the history
 - PCVR Central Matcher — Stale VR tags are dropped by the next Sync
 - VRMod Tags — Clean uninstall removes
   every tag, link, queued change and setting
 
+#### What it remembers
+
+- VR Mod Tagger — Its own data folder: saved lists, the last run's record (for
+  undo), and the tagging history
+- PCVR Central Matcher — A sync snapshot, so later syncs
+  take an update-only path
+- VRMod Tags — A decision per pairing, kept across scans
+  and renames; refusals are not asked again; per-run stats for the last-run view
+
 #### State
 
-- VR Mod Tagger — v0.1.1 (28 Oct 2026), MIT, beta
-- PCVR Central Matcher — v1.0.0 (22 Oct 2026), MIT
+- VR Mod Tagger — v0.2.1 (15 Nov 2026), MIT, beta
+- PCVR Central Matcher — v1.1.0 (2 Nov 2026), MIT
 - VRMod Tags — This repository's **Releases** page, MIT
 
 Twelve of this plugin's sixteen sources appear in neither of the other two;
@@ -255,19 +266,31 @@ A different job, in the same ecosystem: none of these reads a Playnite library
 or writes a tag. They are what you use after a tag has told you a mod exists.
 
 - [**Rai Pal**](https://github.com/Raicuparta/rai-pal) (Raicuparta, GPL-3,
-  Windows and Linux) — finds your installed and owned games across Steam, GOG,
-  Epic, itch and PC Xbox, detects each game's engine and engine version, and
-  installs/updates universal mods (UEVR, UUVR) and their profiles. It answers
-  per game, per machine, and never per library tag. No Playnite integration; a
-  Playnite extension was requested upstream in [rai-pal discussion
-  #115](https://github.com/Raicuparta/rai-pal/discussions/115).
+  Windows and Linux, v1.4.1 of 2026-12-07) — finds your installed and owned
+  games across Steam, GOG, Epic, itch and PC Xbox, detects each game's engine
+  and engine version, and installs/updates universal mods (UEVR, UUVR) and
+  their profiles. It answers per game, per machine, and never per library tag.
+  No Playnite integration; a Playnite extension was requested upstream in
+  [rai-pal discussion #115](https://github.com/Raicuparta/rai-pal/discussions/115)
+  in January 2024 and is still open.
+- [**VR Mod Manager**](https://github.com/eiseneuter/vr-mod-manager)
+  (Eisen, MIT, v0.3.0 of 2026-12-05, Windows, English or German) — a single
+  portable exe that keeps your VR mods, UEVR profiles and the games they belong
+  to in one place and starts a game together with its mod. It backs up and
+  imports UEVR profiles from `%APPDATA%\UnrealVRMod`, recognises mods for
+  praydog's REFramework, Luke Ross' REAL VR, UUVR and VRGIN, and finds installed
+  games in Steam, Epic and standalone folders. No Playnite integration.
 - [**PCVR Mods Installer Hub**](https://github.com/Mr-Nlce/PCVR-Mods-Installer-Hub)
-  (Mr. Nlce, MIT) — a portable batch installer and
+  (Mr. Nlce, MIT, v0.8.9.4 of 2026-12-06) — a portable batch installer and
   launcher with Steam detection. It tags nothing, but
   its mod list is one of this plugin's sixteen sources.
 - [**Unreal Easy Injector**](https://uevrdeluxe.org)
-  ([oduis/UEVRDeluxe](https://github.com/oduis/UEVRDeluxe)) — a friendlier front
-  end for UEVR with an online database of profiles and supported games.
+  ([oduis/UEVRDeluxe](https://github.com/oduis/UEVRDeluxe), V3510 of
+  2026-11-24) — a friendlier front end for UEVR with an online database of
+  profiles and supported games. Not a source candidate: its backend database is
+  privately hosted and its terms say do not use it from other apps, and the
+  project is copyrighted, non-commercial use only —
+  see [external-references.md](external-references.md).
 
 ### Catalogues this plugin does not read today
 
