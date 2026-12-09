@@ -178,7 +178,10 @@ namespace Playnite.VRMods
                 if (!_cancelling)
                 {
                     failure = ex.Message;
-                    Log.Warn($"VRMod: update check failed: {ex.Message}");
+                    // The exception's message already carries its own context sentence ("The update
+                    // check failed: ..."), so prefixing it again doubled the phrase in the log
+                    // (task 221 F3).
+                    Log.Warn($"VRMod: {ex.Message}");
                 }
             }
             finally
@@ -334,7 +337,7 @@ namespace Playnite.VRMods
                 if (!_cancelling)
                 {
                     failure = ex.Message;
-                    Log.Warn($"VRMod: update download failed: {ex.Message}");
+                    Log.Warn($"VRMod: {ex.Message}");
                 }
             }
             finally

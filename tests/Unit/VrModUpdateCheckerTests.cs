@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Net;
+using System.Net.Http;
 using System.Text.Json;
 using NUnit.Framework;
 using Playnite.VRMods;
@@ -1019,6 +1021,49 @@ namespace Playnite.VRMods.Tests.Unit
                 Assert.That(VrModUpdateChecker.IsAllowedApiUrl("https://github.com/x/releases"), Is.False, "the web host is not the api host");
                 Assert.That(VrModUpdateChecker.IsAllowedApiUrl("http://api.github.com/x"), Is.False, "plain http");
             });
+        }
+
+        #endregion
+
+        #region Failure wording (task 221 F1/F2)
+
+        [Test]
+        public void DescribeHttpFailure_PutsTheStatusInParenthesesAndPrefersGithubsOwnMessage()
+        {
+            // F2: the enum name printed bare read like an identifier ("HTTP 404 NotFound"). The
+            // status now sits in parentheses, and GitHub's own message fills them when it answers
+            // with one - "Not Found", which is a sentence.
+            var withGithubMessage = VrModUpdateChecker.DescribeHttpFailure(
+                (HttpStatusCode)404, "{\"message\":\"Not Found\"}");
+            Assert.That(withGithubMessage, Does.Contain("HTTP 404 (Not Found)"));
+
+            var without = VrModUpdateChecker.DescribeHttpFailure((HttpStatusCode)404, "not json at all");
+            Assert.That(without, Does.Contain("HTTP 404 (NotFound)"));
+        }
+
+        [Test]
+        public void DescribeTransportFailure_NamesTheHostAndTheRealCause()
+        {
+            // F1: the bare HttpRequestException message is the same for DNS failure, a refused
+            // connection and a TLS problem. The triage sentence names the host and appends the
+            // cause from the level below.
+            var dns = new HttpRequestException(
+                "An error occurred while sending the request.",
+                new Exception("No such host is known. (api.github.com:443)"));
+            var described = VrModUpdateChecker.DescribeTransportFailure(
+                dns, "api.github.com", 30, false, "update check").Message;
+            Assert.That(described, Does.Contain("api.github.com"));
+            Assert.That(described, Does.Contain("No such host is known"));
+
+            // A timeout is called a timeout, not an unreachable host.
+            var timeout = VrModUpdateChecker.DescribeTransportFailure(
+                new OperationCanceledException(), "api.github.com", 30, false, "update check").Message;
+            Assert.That(timeout, Does.Contain("timed out after 30 s"));
+
+            // A cancellation the caller asked for is not a fault and is not described as one.
+            var cancelled = VrModUpdateChecker.DescribeTransportFailure(
+                new OperationCanceledException(), "api.github.com", 30, true, "download").Message;
+            Assert.That(cancelled, Does.Contain("cancelled"));
         }
 
         #endregion
