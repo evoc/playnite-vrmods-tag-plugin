@@ -1,6 +1,7 @@
 using System;
 using System.Globalization;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Media;
 
 namespace Playnite.VRMods
@@ -31,6 +32,7 @@ namespace Playnite.VRMods
         public VrModSourceLogDialog(string sourceName, SourceStatus? lastRun)
         {
             InitializeComponent();
+            StateChanged += OnStateChanged;
             SourceNameText.Text = sourceName;
             Title = $"VRMod: {sourceName} — last run";
 
@@ -143,6 +145,30 @@ namespace Playnite.VRMods
         /// </summary>
         /// <param name="sender">The close button.</param>
         /// <param name="e">RoutedEventArgs.</param>
+        // Internal, not private: the unit tests drive the chrome buttons' logic directly, because
+        // the buttons live inside the control template and a construction-only test cannot reach
+        // template names headlessly. The XAML still wires them by name as before.
+        internal void MinimizeButton_Click(object sender, RoutedEventArgs e) =>
+            WindowState = WindowState.Minimized;
+
+        internal void MaximizeButton_Click(object sender, RoutedEventArgs e) =>
+            WindowState = WindowState == WindowState.Maximized
+                ? WindowState.Normal
+                : WindowState.Maximized;
+
+        /// <summary>
+        /// The maximize glyph flips between maximize and restore with the state. The button lives
+        /// inside the window's control template, so template names are not fields: it is reached
+        /// by name through the applied template, and a null there (template not applied yet)
+        /// simply skips the flip - the next state change retries.
+        /// </summary>
+        private void OnStateChanged(object sender, EventArgs e)
+        {
+            var button = Template?.FindName("PART_ButtonMaximize", this) as Button;
+            if (button != null)
+                button.Content = WindowState == WindowState.Maximized ? "2" : "1";
+        }
+
         private void CloseButton_Click(object sender, RoutedEventArgs e)
         {
             Close();
