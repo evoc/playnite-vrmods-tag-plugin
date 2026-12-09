@@ -151,7 +151,13 @@ the curator list enabled keeps it.
   repo - and README-only when neither answers. The run log names the route
   that ran; every failure on the second route (listing unavailable, script
   unreadable, title unmatched) is logged and leaves the README-only entries
-  untouched.
+  untouched. Task 230 adds the pairing gates on top: exact matches attach as
+  before; a forced loose pair - one candidate on each side under the prefix or
+  subset rules - attaches only when the script's App ID is corroborated by an
+  in-scan name for that id (library games plus fetched sources); contested or
+  uncorroborated pairs are named in the run log's audit lines and never
+  attached, because the repo's own metadata can lie (script "Mouse" carries
+  App ID 1301230, which Steam says is *Astrodogs*).
 - **CompoundVR** - Curated flat-to-VR catalogue with a per-game S to F tier, a
   written verdict and a per-card update timestamp. Contributes titles no other
   source lists (~120). No Steam App IDs, so it matches by name only. Of 578 cards

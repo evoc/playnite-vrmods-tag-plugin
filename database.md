@@ -100,7 +100,7 @@ public class Link
 ### Steam App ID Extraction
 
 Steam App IDs are read by two helpers in `VrModTagService` —
-`TryGetSteamAppIdFromLink` (`source/VrModTagService.cs:958`) and
+`TryGetSteamAppIdFromLink` (`source/VrModTagService.cs:1036`) and
 `TryGetSteamAppIdFromProviderId` (`:987`) — and the library side
 collects them per game in `GetGameSteamAppIds`. What they accept:
 
@@ -120,7 +120,7 @@ collects them per game in `GetGameSteamAppIds`. What they accept:
 
 Canonical form both directions: digits only, no longer than a real
 App ID, leading zeros stripped, `0` rejected (`TryCanonicalizeAppId`,
-`VrModTagService.cs:1032`). The per-game list is `ComputeGameSteamAppIds`
+`VrModTagService.cs:1110`). The per-game list is `ComputeGameSteamAppIds`
 (`:1054`): store links first, then the provider id, deduped in first-seen order.
 Source-side ids pass the same shape gate (`VrModEntry.NormalizeSteamAppId`);
 a value that cannot be an App ID is dropped rather than matched on.
@@ -175,7 +175,7 @@ game.TagIds?.Remove(tag.Id);
 2. The library side collects each game's ids from
    its `Links` (`store.steampowered.com/app/{id}/`)
    and, for a Steam-integrated game, its `GameId`
-3. Compare the ids: `SteamIdsMatch` (`source/VrModTagService.cs:1134`)
+3. Compare the ids: `SteamIdsMatch` (`source/VrModTagService.cs:1212`)
 pairs a listing with a game; `SteamIdsConflict` (`:1143`)
    refuses a pairing when both sides carry ids and none agree
 
@@ -213,12 +213,12 @@ on game, or no Steam ID on source entry):
    and `_` to spaces → `.` removed, in `VrModNameMatcher.Normalize`
    (`source/VrModNameMatcher.cs:145`). The service's
    hot path uses `VrModTagService.NormalizeForMatchFast`
-   (`source/VrModTagService.cs:844`), the same rules in one
+   (`source/VrModTagService.cs:922`), the same rules in one
    allocation-light pass, held equal to the canonical one by the
    differential test `NormalizeForMatchFast_MatchesCanonicalNormalize`
    (`tests/Unit/VrModNameMatcherTests.cs:668`, `VrModNameMatcherTests`)
 2. **Exact match** — the exact normalized-name lookup (`FindGamesByIndex`
-   step 3, `VrModTagService.cs:1241-1253`): every game
+   step 3, `VrModTagService.cs:1322-1334`): every game
    sharing the name, unless the App IDs conflict
 3. **Levenshtein similarity** — `VrModNameMatcher.ComputeSimilarity`
    (`VrModNameMatcher.cs:403`), returned only at or above
