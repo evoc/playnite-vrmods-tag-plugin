@@ -282,6 +282,52 @@ namespace Playnite.VRMods
             ScanStateChanged?.Invoke(this, EventArgs.Empty);
         }
 
+        /// <summary>
+        /// Task 230 corroboration oracle: the in-scan union of App ID to names - the library's
+        /// games (via their Steam links) plus the entries every fetched source carries. An App ID
+        /// absent from both is uncorroborated by design: the pairing gate then audits instead of
+        /// attaching. No new network call - a scan already holds both halves.
+        /// </summary>
+        internal IReadOnlyList<string> AppidToNames(string appId)
+        {
+            if (string.IsNullOrEmpty(appId))
+                return Array.Empty<string>();
+
+            var names = new List<string>();
+            var gameIds = _gameSteamAppIds;
+            var gameIdCache = _gameIdCache;
+            if (gameIds != null && gameIdCache != null)
+            {
+                foreach (var kv in gameIds)
+                {
+                    if (kv.Value.Contains(appId) &&
+                        gameIdCache.TryGetValue(kv.Key, out var game) &&
+                        game.Name is not null)
+                    {
+                        names.Add(game.Name);
+                    }
+                }
+            }
+
+            var sourceCache = _sourceCache;
+            if (sourceCache != null)
+            {
+                foreach (var kv in sourceCache)
+                {
+                    foreach (var entry in kv.Value.Entries)
+                    {
+                        if (string.Equals(entry.SteamAppId, appId, StringComparison.Ordinal) &&
+                            entry.GameName is not null)
+                        {
+                            names.Add(entry.GameName);
+                        }
+                    }
+                }
+            }
+
+            return names;
+        }
+
         private void ReleaseScanGate()
         {
             Interlocked.Exchange(ref _scanInFlight, 0);

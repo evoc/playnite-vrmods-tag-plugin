@@ -102,7 +102,7 @@ namespace Playnite.VRMods
         /// TLS is intentionally not touched here: see the comment in the constructor body.
         /// </summary>
         /// <param name="api">The Playnite API instance provided by the framework.</param>
-        [SuppressMessage("Microsoft.Reliability", "CA2000:Dispose objects before losing scope",
+        [SuppressMessage("Microsoft.Reliability", "CA2000",
             Justification = "Ownership of every parser transfers to _sourceRegistry, which owns them; Dispose() disposes all registered sources, and BaseVrModParser.Dispose() closes the shared HttpClient.")]
         public VrModTagPlugin(IPlayniteAPI api) : base(api)
         {
@@ -164,6 +164,13 @@ namespace Playnite.VRMods
             // The view model is built above, before the service exists, so it cannot subscribe
             // itself: the composition root wires it here.
             _tagService.ScanStateChanged += (s, e) => _settingsViewModel.RefreshForScanStateChanged();
+
+            // Task 230: the MrNlce pairing gate corroborates a script's App ID against the
+            // in-scan name union (library games + fetched source entries). The registry and view
+            // model exist before the service, so the composition root wires the oracle here -
+            // resolved from the registry, which already owns the parser's disposal (CA2213).
+            ((MrNlceHubParser)_registry.Sources.First(s => s.SourceId == "MrNlceHub"))
+                .CorroborationLookup = _tagService.AppidToNames;
 
             // Subscribe to settings change events (cache refresh, timer restart, etc.)
             _settingsViewModel.PropertyChanged += OnSettingsChanged;
