@@ -622,9 +622,19 @@ namespace Playnite.VRMods
         /// </summary>
         internal static async Task<List<VrModReleaseInfo>> FetchReleasesAsync(CancellationToken cancellationToken)
         {
-            using var response = await GetWithAllowedRedirectsAsync(
-                ReleasesApiUrl, ApiHosts, cancellationToken).ConfigureAwait(false);
+            HttpResponseMessage response;
+            try
+            {
+                response = await GetWithAllowedRedirectsAsync(
+                    ReleasesApiUrl, ApiHosts, cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (IsTransportFailure(ex))
+            {
+                throw DescribeTransportFailure(ex, ApiHost, HttpTimeoutSeconds,
+                    cancellationToken.IsCancellationRequested, "update check");
+            }
 
+            using var _ = response;
             var body = await ReadBodyAsTextAsync(response, MaxListingJsonBytes, cancellationToken).ConfigureAwait(false);
             if (!response.IsSuccessStatusCode)
                 throw new InvalidOperationException(DescribeHttpFailure(response.StatusCode, body));
@@ -673,7 +683,7 @@ namespace Playnite.VRMods
 
                 if (!response.IsSuccessStatusCode)
                     throw new InvalidOperationException(
-                        $"The download failed: HTTP {(int)response.StatusCode} {response.StatusCode}".Trim());
+                        $"The download failed: HTTP {(int)response.StatusCode} ({response.StatusCode})".Trim());
 
                 var declared = response.Content.Headers.ContentLength;
                 if (declared.HasValue && declared.Value > MaxPackageBytes)
@@ -706,6 +716,11 @@ namespace Playnite.VRMods
                 }
 
                 VerifyDownloadedPackage(release, file, total);
+            }
+            catch (Exception ex) when (IsTransportFailure(ex))
+            {
+                throw DescribeTransportFailure(ex, HostOf(release.PackageUrl), HttpTimeoutSeconds,
+                    cancellationToken.IsCancellationRequested, "download");
             }
             catch (Exception ex) when (IsPackageFailure(ex))
             {
@@ -869,13 +884,42 @@ namespace Playnite.VRMods
         /// with a JSON <c>message</c>; without lifting it out, the user reads "HTTP 403" for a
         /// condition that resolves itself within the hour.
         /// </summary>
-        private static string DescribeHttpFailure(HttpStatusCode status, string body)
+        internal static string DescribeHttpFailure(HttpStatusCode status, string body)
         {
-            var message = $"The update check failed: HTTP {(int)status} {status}".Trim();
+            // Task 221 F2: the enum name printed bare ("HTTP 404 NotFound") reads like an
+            // identifier, not a sentence. The status goes in parentheses, and GitHub's own
+            // message - "Not Found" - fills them when the answer carries one.
+            var message = $"The update check failed: HTTP {(int)status}";
             var githubMessage = TryReadJsonMessage(body);
-            if (!string.IsNullOrWhiteSpace(githubMessage))
-                message += $" — {githubMessage}";
+            message += string.IsNullOrWhiteSpace(githubMessage) ? $" ({status})" : $" ({githubMessage})";
             return message;
+        }
+
+        /// <summary>
+        /// The transport half of <see cref="IsUpdateRequestFailure"/>: the exceptions a request
+        /// raises before any answer exists. Kept separate because the refusals this class throws
+        /// itself are InvalidOperationExceptions, and those must never be re-wrapped.
+        /// </summary>
+        internal static bool IsTransportFailure(Exception ex) =>
+            ex is HttpRequestException || ex is OperationCanceledException;
+
+        /// <summary>
+        /// Turns a transport failure into a sentence a person can triage (task 221 F1). The bare
+        /// HttpRequestException message is "An error occurred while sending the request." for DNS
+        /// failure, a refused connection and a TLS problem alike, and the real cause sits one level
+        /// down: this names the host and appends it. A timeout is called a timeout rather than an
+        /// unreachable host, and a cancellation the caller asked for is not described as a fault at
+        /// all.
+        /// </summary>
+        internal static InvalidOperationException DescribeTransportFailure(
+            Exception ex, string host, int timeoutSeconds, bool userCancelled, string action)
+        {
+            if (userCancelled)
+                return new InvalidOperationException($"The {action} was cancelled.");
+            if (ex is OperationCanceledException)
+                return new InvalidOperationException($"The {action} timed out after {timeoutSeconds} s waiting for {host}.");
+            var cause = ex.InnerException?.Message ?? ex.Message;
+            return new InvalidOperationException($"The {action} could not reach {host} - {cause}");
         }
 
         /// <summary>
