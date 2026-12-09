@@ -105,7 +105,16 @@ namespace Playnite.VRMods.Tests.Unit
         [Test, Apartment(ApartmentState.STA)]
         public void TryCopyToClipboard_SucceedsAndVerifiesOnEmptyTextToo()
         {
-            Clipboard.SetText("leftover from somewhere else", TextDataFormat.UnicodeText);
+            // Seeding a leftover first proves the empty copy really cleared what was there; if the
+            // OS will not even let the test seed, there is nothing to prove and no defect to report.
+            try
+            {
+                Clipboard.SetText("leftover from somewhere else", TextDataFormat.UnicodeText);
+            }
+            catch (Exception ex) when (ClipboardHeldByAnotherProcess(ex.Message))
+            {
+                Assert.Ignore("the clipboard is held by another process: " + ex.Message);
+            }
 
             var ok = VrModUpdateLogView.TryCopyToClipboard(string.Empty, out var reason);
             if (!ok && ClipboardHeldByAnotherProcess(reason))
