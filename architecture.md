@@ -931,10 +931,10 @@ classDiagram
     VrModReviewMatchEntry --> MatchDecision
 ```
 
-Twelve parser classes extend `BaseVrModParser` and differ only in
+Fifteen parser classes extend `BaseVrModParser` and differ only in
 how they fetch and parse; the diagram draws the base once rather
-than twelve times. What the diagram deliberately does **not**
-draw: the twelve parsers (see **Source implementations** below),
+than fifteen times. What the diagram deliberately does **not**
+draw: the fifteen parsers (see **Source implementations** below),
 `VrModSourceRowViewModel` (one settings-grid row per source, held by
 `VrModSettingsViewModel.SourceRows`), the `VrModSettingsView` UserControl,
 `VrModSourceLogDialog`, and the two network classes `HttpHostGate` and
@@ -1887,7 +1887,7 @@ Icon: icon.png
   </ItemGroup>
   <ItemGroup>
     <!-- Version comes from the git tag (see GitVersion.yml); the release workflow creates the tag
-         on every push to main. -->
+         when a release is run. -->
     <PackageReference Include="GitVersion.MsBuild" Version="6.8.2" PrivateAssets="all" />
     <PackageReference Include="PlayniteSDK" Version="6.18.0" />
     <PackageReference Include="System.Text.Json" Version="8.0.5" />

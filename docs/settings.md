@@ -6,9 +6,10 @@ settings** → **Metadata Sources** → **VRMod Tags**. Playnite's
 main **Settings** window does *not* contain add-on settings —
 if you don't see the plugin there, you're in the wrong window.
 
-![The settings page in Playnite's Add-ons window, from the Help button and the
-scan actions through the Sources table, the scan settings and the Plugin updates
-group](img/settings.png)
+![The settings page in Playnite's Add-ons window: the page header, the scan
+actions and the Sources table - sorted by default, with the opt-in sources
+unchecked and sunk to the bottom. The scan settings and Plugin updates groups
+below the table are documented in their own sections further down](img/settings.png)
 
 ## Top of the page
 

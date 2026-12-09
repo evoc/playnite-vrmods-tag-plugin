@@ -115,11 +115,11 @@ and WPF (Playnite's own extension target).
 ### How a release is produced
 
 [.github/workflows/release.yml](.github/workflows/release.yml) releases
-every push to `main` (also manually, with an explicit 3-part version):
-it resolves the version, builds on `windows-latest`, packages the `.pext`
-users install, tags it `vX.Y.Z`, and publishes the release with the
+on demand (Actions tab → Run workflow, optionally with an explicit 3-part
+version): it resolves the version, builds on `windows-latest`, packages the
+`.pext` users install, tags it `vX.Y.Z`, and publishes the release with the
 package attached. An untagged history is named `1.0.0` by the workflow
-itself — GitVersion would stamp `0.1.0`. After the first tag every push
+itself — GitVersion would stamp `0.1.0`. After the first tag every release
 bumps at least patch — a `feat:` takes it to a minor, `<type>!:` or a
 `BREAKING CHANGE:` footer to a major. Third-party Actions are pinned to full
 commit SHAs, and the job fails if anything in the dependency graph is flagged.
