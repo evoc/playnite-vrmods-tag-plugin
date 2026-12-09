@@ -332,35 +332,35 @@ sequenceDiagram
     Note over P,S: Pending matches from a single-game scan are auto-applied (tags now, decision stays Pending — not accepted, no source link), not shown in a dialog
 ```
 
-### Why the two routes can tag different games
+### Why the two routes once tagged different games, and why they no longer do
 
-They implement different matching semantics, and the difference is
-one-directional. The per-game route (`ScanGameCore`) scores every listing
-against the one game being scanned, so a pairing matches when its name score
-reaches the threshold, an App ID agrees, or a decision exists. The
-entry-driven route resolves each listing through `FindGamesByIndex`, which
-constrains a listing to a single name family: every game sharing the entry's
-exact normalized name — and when one exists that is all it returns, fuzzy
-candidates are never considered — otherwise the games sharing its single
-best-scoring normalized name, plus App-ID claimants and confirmed decisions.
+They used to implement different matching semantics. The per-game route
+(`ScanGameCore`) scores every listing against the one game being scanned, so a
+pairing matches when its name score reaches the threshold, an App ID agrees, or
+a decision exists. The entry-driven route resolved each listing through
+`FindGamesByIndex`, which constrains a listing to a single name family: every
+game sharing the entry's exact normalized name — and when one exists that is all
+it returns, fuzzy candidates are never considered — otherwise the games sharing
+its single best-scoring normalized name, plus App-ID claimants and confirmed
+decisions. A pairing outside that family, above threshold, with no App ID and no
+decision, existed for the per-game route only: `ScanRouteBench` measured the
+surplus at one to three games per run over renames that leave the name text
+unchanged.
 
-A pairing (listing, game) whose game name is neither the listing's exact key
-nor its best key, and which shares no App ID and carries no decision, is
-therefore tagged — or offered for review — by the per-game route and never
-seen by the entry-driven one. `ScanRouteBench` measured the shape on the real
-catalog and library: with renames that leave the name text unchanged the
-per-game route tagged 14 against 13, 29 against 28 and 44 against 41 at N =
-200, 300 and 450 renamed games — a surplus of one to three games per run.
+Task 222 chose the other direction: the per-game route's semantics became the
+plugin's. `FindNonFamilyCandidates` now offers, beside the family rows, every
+above-threshold pairing a listing has outside the family — ranked after them,
+carrying a candidate rank and total, held as Pending and never applied — so one
+scan shows every candidate and the user decides by saving, rejecting or blocking,
+not by discovering the next one on the scan after rejecting this one. The filters
+mirror the per-game route's, so the pair sets converge: decided pairs are skipped
+or surfaced as decided rows exactly where the other route puts them, and App-ID
+conflicts are refused in both. What stays conservative is application: a
+candidate is a question, never a claim — nothing is tagged until a decision
+accepts it, which is the same rule the family rows obey.
 
-The user rule the plugin states — a listing belongs to the family of its best
-name, and different titles are never grouped — is the entry-driven route's
-semantics, so the per-game surplus is the over-match rather than the
-entry-driven route losing matches: every pairing the entry-driven route makes
-also scores above threshold for the per-game route, making the per-game set a
-superset. The divergence was unexplained until task 197 closed it; whether
-`ScanGameCore` should honour the family rule too (it holds the index during a
-scan) is task 222, a product decision about fuzzy near-misses between
-different titles.
+The family rule survives as what it always was at heart: the ordering and the
+auto-apply hint, not a filter on what the user is shown.
 
 ---
 
