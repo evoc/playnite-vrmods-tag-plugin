@@ -21,7 +21,7 @@ suggested matches are right. You open it:
 
 | Column | What it shows |
 | --- | --- |
-| **Status** | The decision for this match: **Saved** or **New** (accepted), **Rejected** or **Rejected (new)**, **Suggested**, or **Pending**. The status is *italic* while the decision has not yet been saved to your library. |
+| **Status** | The decision for this match: **Saved** or **New** (accepted), **Rejected** or **Rejected (new)**, **Suggested**, or **Pending**. A pairing the rules merely suspect — above the threshold but outside the listing's best-name family — arrives as **Pending** carrying a candidate rank, so one scan shows every candidate and you decide by saving, rejecting or blocking; nothing is tagged until you accept it. The status is *italic* while the decision has not yet been saved to your library. |
 | **Source** | Which source the match came from. |
 | **Source Entry** | The entry in that source's listing. |
 | **Game** | The game in your library the entry matched. When the same title is in your library more than once (for example imported from Steam and from Epic), each import is its own row, shown with its store name in brackets. |

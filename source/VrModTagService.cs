@@ -1350,6 +1350,73 @@ namespace Playnite.VRMods
         /// <returns>Every candidate the gates admit, ranked strongest first. The list is not cut to a
         /// fixed number (see the walk below): a candidate the rules suspect is a question a person sees.
         /// Empty when the library has nothing to say.</returns>
+        /// <summary>
+        /// Above-threshold pairings a listing has outside the name family <see cref="FindGamesByIndex"/>
+        /// resolved it to (task 222, option A). The per-game route has always offered these - it scores
+        /// every listing against the game being scanned - while the entry-driven route withheld them,
+        /// which is the divergence task 197 measured. Offering them here makes the two routes agree on
+        /// the pair set and gives the user every candidate at once: save the ones that fit, reject the
+        /// rest, block the listing when there are too many, instead of discovering the next candidate on
+        /// the scan after rejecting this one.
+        ///
+        /// The filters mirror the per-game route's, so the sets converge: a pair whose App IDs disagree
+        /// is refused exactly where the automatic path refuses it. An Accepted pairing never appears
+        /// here - it reaches the row set through <see cref="FindGamesByIndex"/>'s decision block - and a
+        /// Rejected one is returned so review-all can show it as a Rejected row, which is what keeps the
+        /// two routes' review sets equal without offering it again.
+        /// </summary>
+        internal List<(Game Game, float Score, MatchDecision Decision)> FindNonFamilyCandidates(
+            VrModEntry entry, IReadOnlyCollection<Game> family)
+        {
+            var result = new List<(Game Game, float Score, MatchDecision Decision)>();
+            var cache = _gameNameCache;
+            var entryKey = GetNormalizedEntryName(entry.GameName);
+            if (cache == null || string.IsNullOrEmpty(entryKey))
+                return result;
+
+            var familyIds = new HashSet<Guid>();
+            foreach (var g in family)
+                familyIds.Add(g.Id);
+
+            var entryAppId = entry.SteamAppIdForMatch;
+            foreach (var kvp in cache)
+            {
+                var tail = EditionTailVariant(kvp.Key);
+                if (!VrModNameMatcher.CanReachSimilarity(entryKey, kvp.Key, _settings.FuzzyMatchThreshold)
+                    && !(tail != null && VrModNameMatcher.CanReachSimilarity(entryKey, tail, _settings.FuzzyMatchThreshold)))
+                    continue;
+
+                foreach (var game in kvp.Value)
+                {
+                    if (familyIds.Contains(game.Id))
+                        continue;
+
+                    var hasDecision = TryGetEntryDecision(entry.SourceId!, entry, game.Id, out var storedDecision);
+                    if (!hasDecision)
+                        storedDecision = MatchDecision.Pending;
+                    if (storedDecision == MatchDecision.Accepted)
+                        continue;
+
+                    var gameAppIds = GetGameSteamAppIds(game);
+                    if (SteamIdsConflict(entryAppId, gameAppIds))
+                        continue;
+
+                    var score = NameScoreFor(entry, game);
+                    if (score < _settings.FuzzyMatchThreshold)
+                        continue;
+
+                    result.Add((game, score,
+                        storedDecision == MatchDecision.Rejected ? MatchDecision.Rejected : MatchDecision.Pending));
+                }
+            }
+
+            result = result
+                .OrderByDescending(p => p.Score)
+                .ThenBy(p => p.Game.Name, StringComparer.CurrentCultureIgnoreCase)
+                .ToList();
+            return result;
+        }
+
         internal List<VrModMatchSuggestion> FindSuggestedGames(VrModEntry entry)
         {
             var suggestions = new List<VrModMatchSuggestion>();
@@ -1843,6 +1910,48 @@ namespace Playnite.VRMods
                                     _logger.Debug($"VRMod Tag Service: Skipped Pending match for '{SafeLogText(entry.GameName)}' -> '{SafeLogText(game.Name)}' (score: {score:F2} < threshold: {_settings.FuzzyMatchThreshold:F2})");
                                 }
                                 break;
+                        }
+                    }
+
+                    // Option A (task 222): the per-game route offers every above-threshold pairing
+                    // against the game; offer the rest here too, ranked after the family rows, so one
+                    // scan shows every candidate and the user decides by saving, rejecting or blocking -
+                    // not by discovering the next one on the scan after rejecting this one. A candidate
+                    // is never applied and never tagged: it is a question, not a claim.
+                    var nonFamily = FindNonFamilyCandidates(entry, games);
+                    var pendingTotal = 0;
+                    foreach (var item in nonFamily)
+                        if (item.Decision == MatchDecision.Pending)
+                            pendingTotal++;
+
+                    var pendingIndex = 0;
+                    foreach (var (candidateGame, candidateScore, candidateDecision) in nonFamily)
+                    {
+                        if (candidateDecision == MatchDecision.Pending)
+                        {
+                            // A blocked listing silences fuzzy offers exactly where the per-game route
+                            // silences them: only exact evidence survives a block.
+                            if (blockedListing)
+                                continue;
+
+                            pendingIndex++;
+                            _lastSuggestions ??= new List<(string SourceName, string EntryName, string GameName, string Reason)>();
+                            _lastSuggestions.Add((sourceId, entry.GameName, candidateGame.Name,
+                                "above the threshold outside the best-name family"));
+
+                            var row = MakeReviewMatch(sourceId, entry, candidateGame, candidateScore, MatchDecision.Pending);
+                            row.CandidateRank = pendingIndex;
+                            row.CandidateTotal = pendingTotal;
+                            pendingMatches.Add(row);
+                            if (reviewAll)
+                                reviewMatches.Add(row);
+                        }
+                        else if (reviewAll)
+                        {
+                            // A rejected pairing outside the family is not offered again, but review-all
+                            // shows every decided pairing - so it surfaces here as a Rejected row,
+                            // which is what keeps the two routes' review sets equal.
+                            reviewMatches.Add(MakeReviewMatch(sourceId, entry, candidateGame, candidateScore, MatchDecision.Rejected));
                         }
                     }
                 }
