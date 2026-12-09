@@ -30,7 +30,7 @@ plugin's framework, quality, motion and status facets).
 | 2 | 3 | MyUEVR | [myuevr.pages.dev](https://myuevr.pages.dev/) | One unauthenticated JSON GET (the site's own client endpoint) | 1083 | ~573 | ★★★★ | ★★★★★ | ★★★★★ | ★★★★ |
 | 3 | 7 | UnflatVR | [unflatvr.com](https://unflatvr.com/) | One inline JSON island holding the whole catalogue | 974 | ~251 | ★★★★ | ★★★★★ | ★★★★ | ★★★★ |
 | 4 | 9 | CompoundVR | [compoundvr.com](https://compoundvr.com/) | HTML cards | 291 | ~120 | ★★★★ | ★★★★ | ★★★★ | ★★★ |
-| 5 | 8 | PCVR Mods Installer Hub | [github.com/Mr-Nlce/PCVR-Mods-Installer-Hub](https://github.com/Mr-Nlce/PCVR-Mods-Installer-Hub) | GitHub markdown | 370 | ~123 | ★★★★ | ★★★★ | ★★★★★ | ★★★ |
+| 5 | 8 | PCVR Mods Installer Hub | [github.com/Mr-Nlce/PCVR-Mods-Installer-Hub](https://github.com/Mr-Nlce/PCVR-Mods-Installer-Hub) | GitHub markdown, plus the repo's git tree and per-game install scripts for App IDs | 370 | ~123 | ★★★★ | ★★★★ | ★★★★★ | ★★★★ |
 | 6 | 6 | RototRobot VRMods-List | [rototrobot.github.io/VRMods-List](https://rototrobot.github.io/VRMods-List/) | GitHub markdown, rendered site too | 234 | ~38 | ★★★★ | ★★★★★ | ★★★★★ | ★★★★ |
 | 7 | 5 | PCVR Gamer | [pcvrgamer.net/pcvr-mod-home](https://pcvrgamer.net/pcvr-mod-home/) | WordPress REST API (taxonomy + 2 post pages) | 142 | ~38 | ★★★★ | ★★★★★ | ★★★★ | ★★★ |
 | 8 | 15 | VorpX | [vorpx.com](https://www.vorpx.com/) | Supported-games table | 271 | ~67 | ★★★★ | ★★★★ | ★★★★ | ★★ |
@@ -53,6 +53,10 @@ than a
 figure - the strict count (which counts every differently-spelled title as new)
 and the realistic one are both in *Verification run*. PCVR Gamer publishes an App
 ID on 53 of its 142 listings, so its figure is estimated on the other 89.
+Since this measurement, PCVR Mods Installer Hub also derives App IDs from the
+repo's install scripts (task 224, 2026-12-08), so its `~123` is the last
+name-matched estimate it will carry; the table keeps the measured figure rather
+than a re-estimate.
 
 The order of this table is **relevance after the 2026-12-05 re-measure**. It is
 deliberately no longer the registration order: changing the shipped order is a
@@ -133,8 +137,21 @@ the curator list enabled keeps it.
   Frame 34) is published but not read - see *Not built*.
 - **PCVR Mods Installer Hub (Mr. Nlce)** - MIT-licensed installer list,
   trivially scrapeable (21 KB, one GET), and one of the two sources that carry
-  motion-control information. No Steam App IDs at all, so every one of its 370
-  titles is matched by name; 4 bullets are skipped as tools rather than titles.
+  motion-control information. Its README bullets carry no Steam App ID, so until
+  2026-12-08 every one of its 370 titles was matched by name; 4 bullets are
+  skipped as tools rather than titles. Since then (task 224) the parser also
+  reads the repo's git tree and each `Core/<folder>/<folder>-core.ps1` install
+  script, which carry an App ID and a game title the README lacks, and merges
+  them by normalised title - so script-covered titles take the App-ID-first
+  matching path. Measured 2026-12-08 against the repo's 358 scripts: 140 of
+  384 titles gain an App ID; 168 scripts carry none. The listing itself has
+  two routes in a fixed order (task 225): the API tree first, then the web
+  tree page's embedded JSON island - the surface that served 200 through every
+  broken window the API's git view answered with windowed false 404s for this
+  repo - and README-only when neither answers. The run log names the route
+  that ran; every failure on the second route (listing unavailable, script
+  unreadable, title unmatched) is logged and leaves the README-only entries
+  untouched.
 - **CompoundVR** - Curated flat-to-VR catalogue with a per-game S to F tier, a
   written verdict and a per-card update timestamp. Contributes titles no other
   source lists (~120). No Steam App IDs, so it matches by name only. Of 578 cards
@@ -213,7 +230,9 @@ What the run exposed:
    0/291, VorpX 0/271, MrSurvivorHub 0/94,
    LukeRoss 0/36, ReFramework 0/19. That is the single biggest lever on match
    quality, and it is what the Steam Web API layer under *Not built* would pay
-   for.
+   for. *Since this run:* MrNlceHub's 0 is no longer the shipped behaviour -
+   task 224 reads App IDs out of the repo's install scripts - but the figure
+   stands as the measurement it was.
 5. **Luke Ross is never fetched** (static array). Its row used to read "Patreon
    posts" as though it were scraped per scan.
 6. **Mr Survivor's run log has no summary line** - every other parser reports

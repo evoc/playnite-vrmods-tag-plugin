@@ -138,12 +138,14 @@ namespace Playnite.VRMods
 
         /// <summary>
         /// Hard cap on the number of lines kept in one run's <see cref="RunLog"/>. The log is
-        /// in-memory and per-run, but a source whose page structure breaks can produce a
-        /// per-game failure line per listed title (hundreds); the cap keeps the log usable
-        /// (and the dialog snappy) — the first line past the cap is replaced by a truncation
-        /// marker and every further line is dropped.
+        /// in-memory and per-run; the cap exists so a source whose page structure breaks cannot
+        /// grow it without bound — the first line past the cap is replaced by a truncation
+        /// marker and every further line is dropped. Raised 400 -> 10000 on owner request
+        /// (2026-12-09): the per-request GET lines are wanted in full, and a cold cache for a
+        /// fan-out source (one request per install script) legitimately writes a few hundred;
+        /// at 400 that legitimately evicted the summary the log exists for.
         /// </summary>
-        public const int MaxRunLogLines = 400;
+        public const int MaxRunLogLines = 10000;
 
         /// <inheritdoc />
         public List<string>? RunLog { get; set; }
@@ -582,7 +584,16 @@ namespace Playnite.VRMods
                 || ex is UriFormatException;
         }
 
-        protected async Task<string> FetchStringAsync(string url)
+        /// <param name="url">The URL to fetch.</param>
+        /// <param name="userAgent">
+        /// A User-Agent header for this request only. <c>null</c> (the default) sends none, which
+        /// is the plugin's standing stance: with no User-Agent, RFC 9309 leaves only
+        /// <c>User-agent: *</c> robots records applying to it (see <see cref="RobotsPolicy"/>).
+        /// A small number of hosts require a User-Agent outright - GitHub's API answers 403
+        /// "administrative rules" without one, measured 2026-12-08 - so those requests pass a
+        /// descriptive value here; the stance is unchanged everywhere else.
+        /// </param>
+        protected async Task<string> FetchStringAsync(string url, string? userAgent = null)
         {
             var elapsed = Stopwatch.StartNew();
             for (int attempt = 1; ; attempt++)
@@ -640,7 +651,20 @@ namespace Playnite.VRMods
                         await HttpHostGate.Shared.EnterAsync(host, ScanToken);
                         try
                         {
-                            response = await SharedHttp.GetAsync(targetUri ?? new Uri(target), HttpCompletionOption.ResponseHeadersRead, ScanToken);
+                            if (userAgent is null)
+                            {
+                                response = await SharedHttp.GetAsync(
+                                    targetUri ?? new Uri(target),
+                                    HttpCompletionOption.ResponseHeadersRead, ScanToken);
+                            }
+                            else
+                            {
+                                using var request = new HttpRequestMessage(
+                                    HttpMethod.Get, targetUri ?? new Uri(target));
+                                request.Headers.TryAddWithoutValidation("User-Agent", userAgent);
+                                response = await SharedHttp.SendAsync(
+                                    request, HttpCompletionOption.ResponseHeadersRead, ScanToken);
+                            }
                         }
                         finally
                         {
