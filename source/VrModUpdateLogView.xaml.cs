@@ -26,11 +26,18 @@ namespace Playnite.VRMods
         /// How many times a clipboard write is attempted. The Windows clipboard is owned by whichever
         /// process grabbed it last, and a clipboard manager or a remote-session agent can hold it for a
         /// moment while the user clicks; one attempt turns a transient collision into a reported
-        /// failure for no reason.
+        /// failure for no reason. The wait between attempts doubles (see <see cref="ClipboardRetryDelayMs"/>):
+        /// a holder that owns the clipboard for half a second is the common case, and three fixed 60 ms
+        /// tries all landed inside the same held window on the machine where the suite failed 5 runs out
+        /// of 5.
         /// </summary>
-        internal const int ClipboardAttempts = 3;
+        internal const int ClipboardAttempts = 5;
 
-        /// <summary>How long to wait between clipboard attempts.</summary>
+        /// <summary>
+        /// Base wait between clipboard attempts in milliseconds; each attempt waits double the previous
+        /// (60, 120, 240, 480), so the worst case is under a second - a user-initiated modal action can
+        /// afford it, and the waits stay on the UI thread the clipboard needs.
+        /// </summary>
         internal const int ClipboardRetryDelayMs = 60;
 
         private readonly string? _logPath;
@@ -290,7 +297,7 @@ namespace Playnite.VRMods
                 }
 
                 if (attempt < ClipboardAttempts)
-                    Thread.Sleep(ClipboardRetryDelayMs);
+                    Thread.Sleep(ClipboardRetryDelayMs * (1 << (attempt - 1)));
             }
 
             failureReason = reason;
