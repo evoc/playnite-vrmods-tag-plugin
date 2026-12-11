@@ -1790,6 +1790,12 @@ namespace Playnite.VRMods
 
             var currentMatchedGames = new HashSet<Guid>();
             var pendingMatches = new List<VrModReviewMatchEntry>();
+            // Accepted matches whose source tags changed since the last accept are collected here
+            // (auto-scan only) so the review the notification opens can show them beside the pending
+            // rows — a changed tag is news the user can act on, like a new match. Kept out of
+            // pendingMatches on purpose: that list's count is the scan summary's "pending review"
+            // number, and changed accepted matches are not pending.
+            var changedMatches = new List<VrModReviewMatchEntry>();
             // In reviewAll mode (the "Scan & Review VR Mods" button) this also collects the already-decided
             // matches (accepted + rejected) so the dialog shows every matched game, not just the
             // pending ones. Tag application and stale-removal below are unchanged.
@@ -1924,11 +1930,14 @@ namespace Playnite.VRMods
                                 statsBySource[sourceId] = entryStats;
                                 _logger.Debug($"VRMod Tag Service: Auto-applied (accepted) '{SafeLogText(entry.GameName)}' -> '{SafeLogText(game.Name)}'");
                                 // Count an already-accepted match whose source tags changed since the last
-                                // accept (independent of reviewAll: the auto-scan shows only pending rows
-                                // but still reports how many accepted matches changed).
-                                CountChangedAcceptedMatch(sourceId, entry, game);
+                                // accept (independent of reviewAll). In the auto-scan the changed row also
+                                // joins changedMatches, so the review the notification opens carries it
+                                // beside the pending rows; reviewAll already collects every accepted row.
+                                bool acceptedTagsChanged = CountChangedAcceptedMatch(sourceId, entry, game);
                                 if (reviewAll)
                                     reviewMatches.Add(MakeReviewMatch(sourceId, entry, game, VrModNameMatcher.GetMatchScore(entry.GameName, game.Name, _settings.FuzzyMatchThreshold), MatchDecision.Accepted));
+                                else if (acceptedTagsChanged)
+                                    changedMatches.Add(MakeReviewMatch(sourceId, entry, game, VrModNameMatcher.GetMatchScore(entry.GameName, game.Name, _settings.FuzzyMatchThreshold), MatchDecision.Accepted));
                                 break;
                             case MatchDecision.Rejected:
                                 entryStats.Rejected++;
@@ -2099,8 +2108,10 @@ namespace Playnite.VRMods
             MigrateLegacyTagNames();
 
             // In reviewAll mode the callback gets every match (accepted + rejected + pending) so
-            // the review dialog shows all matched games; otherwise just the pending ones.
-            var matchesForReview = reviewAll ? reviewMatches : pendingMatches;
+            // the review dialog shows all matched games; otherwise the pending ones plus any
+            // accepted matches whose tags changed — the news the auto-scan notification reports,
+            // so the review it opens can act on both without falling back to the full review.
+            var matchesForReview = reviewAll ? reviewMatches : pendingMatches.Concat(changedMatches).ToList();
 
             // Blocked listings get a row each, so the block list is readable and undoable in the grid.
             // Added INSIDE the count check on purpose: rows that only report what is suppressed must not
@@ -2654,17 +2665,20 @@ namespace Playnite.VRMods
 
         /// <summary>
         /// Counts an already-accepted match whose source tags changed since the last accept into
-        /// <see cref="ChangedAcceptedCount"/>. Only an accepted match has a stored baseline to diff
+        /// <see cref="ChangedAcceptedCount"/>, and reports whether it changed so the caller can add
+        /// the row to the auto-scan review. Only an accepted match has a stored baseline to diff
         /// against (a rejected match is "not the same game", a pending one has no saved decision).
-        /// Kept separate from <see cref="MakeReviewMatch"/> (which builds the review row) so the
-        /// auto-scan — which shows only pending rows — can still report how many accepted matches
-        /// changed without collecting the accepted rows themselves.
         /// </summary>
-        private void CountChangedAcceptedMatch(string sourceId, VrModEntry entry, Game game)
+        /// <returns>true when the source tags changed since the last accept.</returns>
+        private bool CountChangedAcceptedMatch(string sourceId, VrModEntry entry, Game game)
         {
             var key = EntryDecisionKey(sourceId, entry, game.Id);
             if (ComputeTagDelta(_settings.GetSourceTags(key), VrModCategories.TagNamesFor(entry), out _))
+            {
                 _changedAcceptedCount++;
+                return true;
+            }
+            return false;
         }
 
         /// <summary>

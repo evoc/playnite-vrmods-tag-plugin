@@ -1034,7 +1034,7 @@ namespace Playnite.VRMods
                             // Collect matches without presenting the dialog here: the dialog is shown
                             // after the progress window closes, so it is not nested inside the modal
                             // progress window. In reviewAll mode this is every matched game; otherwise
-                            // just the pending ones.
+                            // the pending matches plus any accepted matches whose tags changed.
                             try
                             {
                                 scanStarted = await _tagService.RunFullScanAsync(matches => reviewMatches = matches, reviewAll, progArgs.CancelToken);
@@ -1108,8 +1108,8 @@ namespace Playnite.VRMods
                 // The progress window closed on nothing that was actually found (a scan that never
                 // ran returned above), and an empty review dialog is a window with nothing in it.
                 // reviewAll is every matched game, so zero of those says no mod fits the library;
-                // without it the list is only the pending ones, and zero of those says nothing about
-                // how many matched - so the two get different sentences.
+                // without it the list is the pending matches plus any changed ones, and zero of those
+                // says nothing about how many matched - so the two get different sentences.
                 TellMenu("Scan for VR mods", reviewAll
                     ? "No VR mod in the sources matched any game in your library."
                     : "No pending VR mod match to review.");
@@ -1127,11 +1127,10 @@ namespace Playnite.VRMods
         /// found nothing to report. The message text is built by
         /// <see cref="BuildAutoScanMessage"/>; when it returns null (no new matches and no
         /// tag changes) NO notification is posted at all — the only trace of such a scan is
-        /// the per-source last-run status in the settings view. When a notification IS
-        /// posted it gets a click handler: the click target is chosen by
-        /// <see cref="ClassifyAutoScanClickTarget"/> — pending matches open the review
-        /// dialog for them, tag changes on already-accepted matches open the full review
-        /// dialog.
+        /// the per-source last-run status in the settings view. The list handed in already
+        /// carries the pending rows AND the accepted rows whose tags changed, so the click
+        /// handler opens that same list in the review dialog — "Changed only" then isolates
+        /// the changes, and no separate full-review target is needed.
         /// </summary>
         [System.Diagnostics.CodeAnalysis.SuppressMessage(
             "Design", "CA1031:Do not catch general exception types",
@@ -1147,10 +1146,14 @@ namespace Playnite.VRMods
                     && st.LastResult && st.LastEntryCount == 0;
             });
 
-            // The auto-scan shows only pending rows, so how many accepted matches changed can't be
-            // read off the rows — the service counted them during the scan.
+            // The list carries the pending rows and the changed accepted rows together. The
+            // changed rows are exactly the ones whose tags changed since the last accept
+            // (TagsChanged); every other row is pending — an exact-name match with no stored
+            // decision is displayed as Accepted but is not a change, so it still counts as
+            // pending here. Counting Status == Pending alone would drop those.
+            int pendingCount = pendingMatches.Count(m => !m.TagsChanged);
             int changedCount = _tagService.ChangedAcceptedCount;
-            string? message = BuildAutoScanMessage(pendingMatches.Count, noDataCount, changedCount);
+            string? message = BuildAutoScanMessage(pendingCount, noDataCount, changedCount);
             if (message == null)
             {
                 // The scan found nothing the user can act on (no new matches, no tag changes):
@@ -1162,25 +1165,12 @@ namespace Playnite.VRMods
             }
             try
             {
-                // Task 17: EVERY notification gets a click handler. Pending matches open the
-                // review dialog for them; tag changes on already-accepted matches open the
-                // full review dialog (so the user can re-accept the changes).
-                Action clickAction;
-                switch (ClassifyAutoScanClickTarget(pendingMatches.Count, changedCount))
-                {
-                    case VrModNotificationClickTarget.ReviewAllMatches:
-                        // No pending rows to show — open the full review dialog (every matched
-                        // game, like the settings "Review VR Mods" button) so the user can
-                        // re-accept the changed matches. Background thread: the modal dialog
-                        // (and the cold-start fallback's progress window) must not block the UI
-                        // thread the click arrives on.
-                        clickAction = () => Task.Run(() => RunReviewFromCache());
-                        break;
-
-                    default: // ReviewPendingMatches
-                        clickAction = () => ShowReviewDialog(pendingMatches);
-                        break;
-                }
+                // Task 17: EVERY notification gets a click handler. The list already holds the
+                // changed accepted rows beside the pending ones, so the click opens it directly —
+                // the user can re-accept the changes or act on the pending matches from the one
+                // review, and "Changed only" isolates the changes. ShowReviewDialog marshals to
+                // the UI thread itself.
+                Action clickAction = () => ShowReviewDialog(pendingMatches);
                 var notification = new NotificationMessage("vrmod-scan-complete", message, NotificationType.Info, clickAction);
                 API.Instance.Notifications.Add(notification);
             }
@@ -1188,44 +1178,6 @@ namespace Playnite.VRMods
             {
                 Logger.Warn($"VRMod: failed to show scan notification: {ex.Message}");
             }
-        }
-
-        /// <summary>
-        /// What an auto-scan notification's click handler opens (EVERY notification
-        /// gets a click handler). A notification is only posted when the scan found
-        /// match-related news — new pending matches, or tag changes on already-accepted
-        /// matches — so the click always opens the review dialog, where the user can act on
-        /// it. (A scan with neither posts no notification at all — see
-        /// <see cref="BuildAutoScanMessage"/>.)
-        /// </summary>
-        internal enum VrModNotificationClickTarget
-        {
-            /// <summary>New pending matches: the click opens the review dialog for those matches.</summary>
-            ReviewPendingMatches,
-
-            /// <summary>No pending matches, but already-accepted matches have tag changes: the
-            /// click opens the full review dialog (every matched game, like the settings
-            /// "Review VR Mods" button) so the user can re-accept the changed matches.</summary>
-            ReviewAllMatches
-        }
-
-        /// <summary>
-        /// Chooses the click target for an auto-scan notification (see
-        /// <see cref="VrModNotificationClickTarget"/>) from the two counts the scan produces:
-        /// <paramref name="pendingCount"/> new pending matches and
-        /// <paramref name="changedCount"/> already-accepted matches whose source tags changed
-        /// (the service's per-scan count). Match-related news wins: pending matches open the
-        /// review dialog for them, changed accepted matches open the full review dialog.
-        /// Only called when a notification is posted at all (<c>pendingCount</c> &gt; 0 or
-        /// <c>changedCount</c> &gt; 0 — a scan with neither posts no notification). Pure over
-        /// the counts — the notification text is built separately by
-        /// <see cref="BuildAutoScanMessage"/>.
-        /// </summary>
-        internal static VrModNotificationClickTarget ClassifyAutoScanClickTarget(int pendingCount, int changedCount)
-        {
-            if (pendingCount > 0)
-                return VrModNotificationClickTarget.ReviewPendingMatches;
-            return VrModNotificationClickTarget.ReviewAllMatches;
         }
 
         /// <summary>
