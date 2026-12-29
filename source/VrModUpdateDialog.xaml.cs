@@ -260,8 +260,7 @@ namespace Playnite.VRMods
                     : "Downloading hands the new package to Playnite, which asks before installing.",
                 error: false);
 
-            var changelog = VrModUpdateChecker.BuildChangelog(since);
-            ChangelogText.Text = string.IsNullOrEmpty(changelog) ? "(no release notes)" : changelog;
+            VrModChangelogRenderer.Render(ChangelogText, VrModUpdateChecker.BuildChangelogBlocks(since));
             ChangelogLabel.Visibility = Visibility.Visible;
             ChangelogBox.Visibility = Visibility.Visible;
             ApplyState(UpdateState.UpdateAvailable);
