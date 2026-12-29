@@ -299,7 +299,9 @@ namespace Playnite.VRMods.Tests.Unit
             PackageUrl = "https://objects.githubusercontent.com/x/VRMod.Tags-" + version + ".pext",
             PackageFileName = "VRMod.Tags-" + version + ".pext",
             PackageSize = size,
-            Changelog = notes,
+            ChangelogLines = notes.Length == 0
+                ? Array.Empty<VrModChangelogLine>()
+                : new[] { new VrModChangelogLine(VrModChangelogLineKind.Paragraph, 0, notes) },
             PublishedAtUtc = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc),
         };
 
@@ -340,15 +342,22 @@ namespace Playnite.VRMods.Tests.Unit
             Assert.That(since.Select(r => r.Version), Is.EqualTo(new[] { new Version(1, 6, 0), new Version(1, 5, 1) }));
         }
 
+        /// <summary>The flat text of a block list — what the lines' projection reads as, for assertions about wording.</summary>
+        private static string Project(IReadOnlyList<VrModChangelogLine> blocks) =>
+            string.Join("\n", blocks.Select(b => b.Text));
+
         [Test]
-        public void BuildChangelog_WritesEveryReleaseInBetween_NewestFirst_WithItsDate()
+        public void BuildChangelogBlocks_WritesEveryReleaseInBetween_NewestFirst_WithItsDate()
         {
             var older = Release("1.5.1", "fixed the tagger");
             var newer = Release("1.6.0", "added the scan timer");
             newer.PublishedAtUtc = new DateTime(2026, 2, 14, 8, 0, 0, DateTimeKind.Utc);
 
-            var text = VrModUpdateChecker.BuildChangelog(new List<VrModReleaseInfo> { newer, older });
+            var blocks = VrModUpdateChecker.BuildChangelogBlocks(new List<VrModReleaseInfo> { newer, older });
+            var text = Project(blocks);
 
+            Assert.That(blocks[0].Kind, Is.EqualTo(VrModChangelogLineKind.Heading),
+                "each release block starts with its version header");
             Assert.That(text, Does.Contain("1.6.0"));
             Assert.That(text, Does.Contain("1.5.1"));
             Assert.That(text, Does.Contain("added the scan timer"));
@@ -359,24 +368,25 @@ namespace Playnite.VRMods.Tests.Unit
         }
 
         [Test]
-        public void BuildChangelog_IsEmptyWhenTheUserHasMissedNothing()
+        public void BuildChangelogBlocks_IsEmptyWhenTheUserHasMissedNothing()
         {
-            Assert.That(VrModUpdateChecker.BuildChangelog(new List<VrModReleaseInfo>()), Is.Empty);
-            Assert.That(VrModUpdateChecker.BuildChangelog(null), Is.Empty);
+            Assert.That(VrModUpdateChecker.BuildChangelogBlocks(new List<VrModReleaseInfo>()), Is.Empty);
+            Assert.That(VrModUpdateChecker.BuildChangelogBlocks(null), Is.Empty);
         }
 
         [Test]
-        public void BuildChangelog_SaysTheReleaseHasNoNotes_InsteadOfPrintingNothing()
+        public void BuildChangelogBlocks_SaysTheReleaseHasNoNotes_InsteadOfPrintingNothing()
         {
             // An empty block under a version header reads as a rendering bug. Say what is true.
-            var text = VrModUpdateChecker.BuildChangelog(new List<VrModReleaseInfo> { Release("1.6.0", "") });
+            var blocks = VrModUpdateChecker.BuildChangelogBlocks(new List<VrModReleaseInfo> { Release("1.6.0", "") });
+            var text = Project(blocks);
 
             Assert.That(text, Does.Contain("1.6.0"));
             Assert.That(text, Does.Contain("(no release notes)"));
         }
 
         [Test]
-        public void BuildChangelog_CutsOffRatherThanGrowingForever()
+        public void BuildChangelogBlocks_CutsOffRatherThanGrowingForever()
         {
             // A release train the user skipped for a year would otherwise produce a dialog taller than
             // his screen. The cut has to be a sentence, so he knows there is more to read elsewhere.
@@ -384,7 +394,7 @@ namespace Playnite.VRMods.Tests.Unit
                 .Select(i => Release("1." + i + ".0", new string('x', 900)))
                 .ToList();
 
-            var text = VrModUpdateChecker.BuildChangelog(releases);
+            var text = Project(VrModUpdateChecker.BuildChangelogBlocks(releases));
 
             Assert.That(text.Length, Is.LessThanOrEqualTo(VrModUpdateChecker.MaxChangelogChars + 200));
             Assert.That(text, Does.Contain("cut"), "so the user knows there is more, rather than a mid-sentence stop");
@@ -562,7 +572,7 @@ namespace Playnite.VRMods.Tests.Unit
         }
 
         [Test]
-        public void BuildChangelog_CountsWhatItCutShort_AndPointsAtTheReleasesPage()
+        public void BuildChangelogBlocks_CountsWhatItCutShort_AndPointsAtTheReleasesPage()
         {
             // "…" alone reads like the plugin lost its own notes. The number has to be the number, and
             // the pointer has to name the button that is already below the box.
@@ -570,16 +580,64 @@ namespace Playnite.VRMods.Tests.Unit
                 .Select(i => Release("1." + i + ".0", new string('x', 900)))
                 .ToList();
 
-            var text = VrModUpdateChecker.BuildChangelog(releases);
+            var blocks = VrModUpdateChecker.BuildChangelogBlocks(releases);
+            var text = Project(blocks);
 
             var match = System.Text.RegularExpressions.Regex.Match(text, @"(\d+) older releases? cut short here");
             Assert.That(match.Success, Is.True, "a counted notice rather than an ellipsis");
             Assert.That(text, Does.Contain("Open releases page"), "where the rest is, in the dialog itself");
 
-            var shown = CountIn(text, " — 2026-01-01");   // one header per release block that survived
+            var shown = blocks.Count(b => b.Kind == VrModChangelogLineKind.Heading && b.Level == 1);
             Assert.That(int.Parse(match.Groups[1].Value) + shown, Is.EqualTo(releases.Count),
                 "the notice counts exactly the releases the box left out");
             Assert.That(text, Does.Not.EndWith("…"), "a whole sentence, not a mid-sentence stop");
+        }
+
+        [Test]
+        public void ParseReleases_KeepsSectionHeadings_AsHeadings_And_DropsGitHubFilingLabels()
+        {
+            // The dialog renders "New features" the way the releases page does, so the heading has to
+            // survive the filter with its depth. GitHub's own "What's Changed" is the exception: its
+            // bullets restate the human lines above it, and the label says how the notes were filed.
+            var body =
+                "### New features\r\n" +
+                "- added the scan timer\r\n" +
+                "\r\n" +
+                "## What's Changed\r\n" +
+                "- a restated change\r\n";
+
+            var lines = VrModUpdateChecker.ParseReleases(
+                BuildReleaseJson(tagName: "v1.5.1", body: body, assetNames: AssetFor151))[0].ChangelogLines;
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(lines.Select(l => (l.Kind, l.Level, l.Text)), Is.EqualTo(new[]
+                {
+                    (VrModChangelogLineKind.Heading, 3, "New features"),
+                    (VrModChangelogLineKind.Bullet, 0, "added the scan timer"),
+                    (VrModChangelogLineKind.Bullet, 0, "a restated change"),
+                }), "the section heading keeps its depth, the filing label is gone, both bullets stay");
+                Assert.That(Project(lines), Does.Not.Contain("What's Changed"));
+            });
+        }
+
+        [Test]
+        public void ParseReleases_RecordsTheShapeEachLineWasWrittenIn()
+        {
+            // Heading, bullet, prose: the filter records which shape each kept line had, because the
+            // renderer shows them differently and the flat projection alone cannot say.
+            var body = "Some prose first.\r\n- a bullet\r\n#### A deep heading\r\n";
+
+            var lines = VrModUpdateChecker.ParseReleases(
+                BuildReleaseJson(tagName: "v1.5.1", body: body, assetNames: AssetFor151))[0].ChangelogLines;
+
+            Assert.That(lines.Select(l => l.Kind), Is.EqualTo(new[]
+            {
+                VrModChangelogLineKind.Paragraph,
+                VrModChangelogLineKind.Bullet,
+                VrModChangelogLineKind.Heading,
+            }));
+            Assert.That(lines[2].Level, Is.EqualTo(4));
         }
 
         #endregion

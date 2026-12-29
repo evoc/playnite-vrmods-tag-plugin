@@ -155,18 +155,19 @@
             <TextBlock Grid.Row="2" x:Name="ChangelogLabel" Text="What is new" Style="{StaticResource UpdateLabel}"
                        Margin="0,0,0,4" Visibility="Collapsed"/>
 
-            <!-- The release notes of every version since the installed one, newest first, as plain
-                  text (never rendered as markup) in a selectable box. Collapsed until there is
-                  something to show — an up-to-date dialog must not present an empty pane as if the
-                  changelog failed to load. -->
+            <!-- The release notes of every version since the installed one, newest first, rendered the
+                  way GitHub renders a release page — headings, bullets, paragraphs — by
+                  VrModChangelogRenderer. The release body is never evaluated as markup: the renderer
+                  reacts only to the shapes the update filter recorded, and everything else stays text.
+                  The read-only document viewer keeps every line selectable and copyable. Collapsed
+                  until there is something to show — an up-to-date dialog must not present an empty pane
+                  as if the changelog failed to load. -->
             <Border Grid.Row="3" x:Name="ChangelogBox" BorderBrush="{DynamicResource PopupBorderBrush}"
                     BorderThickness="1" Padding="8" Visibility="Collapsed">
-                <TextBox x:Name="ChangelogText"
-                         IsReadOnly="True" BorderThickness="0" Background="Transparent"
-                         Foreground="{DynamicResource TextBrush}"
-                         FontFamily="{DynamicResource FontFamily}" FontSize="{DynamicResource FontSizeSmall}"
-                         TextWrapping="Wrap" AcceptsReturn="True" IsReadOnlyCaretVisible="False"
-                         VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"/>
+                <FlowDocumentScrollViewer x:Name="ChangelogText"
+                                          Foreground="{DynamicResource TextBrush}"
+                                          FontFamily="{DynamicResource FontFamily}" FontSize="{DynamicResource FontSizeSmall}"
+                                          VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"/>
             </Border>
         </Grid>
     </DockPanel>

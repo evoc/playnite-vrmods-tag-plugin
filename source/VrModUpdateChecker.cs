@@ -42,8 +42,20 @@ namespace Playnite.VRMods
         /// <summary>Declared asset size in bytes, or -1 when GitHub reported none. Used for the progress line only.</summary>
         public long? PackageSize { get; set; }
 
-        /// <summary>The release notes, reduced to change messages and length-capped (they arrive as untrusted text).</summary>
-        public string Changelog { get; set; } = string.Empty;
+        /// <summary>
+        /// The release notes, reduced to change lines and length-capped (they arrive as untrusted text).
+        /// Structured — headings stay headings, bullets stay bullets — because that is the form the
+        /// dialog renders. Markdown is never evaluated as markup; the filter recognises only the shapes
+        /// GitHub writes, and everything else stays text. Internal along with the line type it carries;
+        /// the public surface of this class stays the flat <see cref="Changelog"/> projection.
+        /// </summary>
+        internal IReadOnlyList<VrModChangelogLine> ChangelogLines { get; set; } = Array.Empty<VrModChangelogLine>();
+
+        /// <summary>
+        /// The flat-text projection of <see cref="ChangelogLines"/>: one line per changelog line, no
+        /// markers re-added. This is what the length caps measure and what a plain-text reader wants.
+        /// </summary>
+        public string Changelog => string.Join("\n", ChangelogLines.Select(l => l.Text));
 
         /// <summary>
         /// The SHA-256 the release publishes for its package (lower-case hex), or null when the notes
@@ -335,71 +347,86 @@ namespace Playnite.VRMods
 
         /// <summary>
         /// Builds the dialog's changelog: one block per release newer than the installed version,
-        /// newest first, each headed by its version (and publish date when GitHub reported one).
-        ///
-        /// The notes stay plain text. They are markdown on GitHub, and rendering markdown would
-        /// mean either a renderer dependency or a hand-rolled one; readable <c>- bullet</c> lines
-        /// in a selectable box are worth more here than formatting — and rendering foreign text as
-        /// text rather than markup is what this plugin does everywhere else.
+        /// newest first, each starting with a level-1 heading carrying its version (and publish date
+        /// when GitHub reported one), followed by that release's own filtered lines in the shape they
+        /// were written in — headings as headings, bullets as bullets — which the dialog renders the
+        /// way GitHub does (see <see cref="VrModChangelogRenderer"/>).
         ///
         /// The total is capped, and cut at a whole release rather than mid-sentence: a changelog
         /// that stops in the middle of a line reads like the plugin lost the rest of its own notes.
         /// </summary>
-        internal static string BuildChangelog(IReadOnlyList<VrModReleaseInfo>? releasesSinceInstalled)
+        internal static IReadOnlyList<VrModChangelogLine> BuildChangelogBlocks(IReadOnlyList<VrModReleaseInfo>? releasesSinceInstalled)
         {
             if (releasesSinceInstalled == null || releasesSinceInstalled.Count == 0)
-                return string.Empty;
+                return Array.Empty<VrModChangelogLine>();
 
-            var sb = new StringBuilder();
+            var blocks = new List<VrModChangelogLine>();
+            var usedChars = 0;
             var shown = 0;
             foreach (var release in releasesSinceInstalled)
             {
                 var block = FormatChangelogBlock(release);
-                if (sb.Length + block.Length + 2 > MaxChangelogChars)
+                var blockChars = ProjectedChars(block);
+                if (usedChars + blockChars + 2 > MaxChangelogChars)
                 {
                     // Say how much is missing and where the rest lives: the dialog already carries a
                     // button that opens the releases page, so this is a pointer and not an apology.
-                    // The blank line is load-bearing - the block above does not end in a newline, and
-                    // without it the notice ran on the end of the last release's own text.
                     var missing = releasesSinceInstalled.Count - shown;
-                    sb.AppendLine();
-                    sb.AppendLine();
-                    sb.Append("… ")
-                      .Append(missing)
-                      .Append(missing == 1 ? " older release cut short here" : " older releases cut short here")
-                      .Append(". \"Open releases page\" below lists all of them.");
+                    blocks.Add(new VrModChangelogLine(VrModChangelogLineKind.Paragraph, 0,
+                        "… " + missing + (missing == 1 ? " older release cut short here" : " older releases cut short here") +
+                        ". \"Open releases page\" below lists all of them."));
                     break;
                 }
 
+                usedChars += blockChars + 2;
                 shown++;
-
-                if (sb.Length > 0)
-                    sb.AppendLine();
-                sb.Append(block);
+                blocks.AddRange(block);
             }
 
-            return sb.ToString().TrimEnd();
+            return blocks;
         }
 
-        private static string FormatChangelogBlock(VrModReleaseInfo release)
+        /// <summary>
+        /// One release's block: a level-1 heading with the version and publish date, then the release's
+        /// own lines — or a single paragraph saying there are no notes, because an empty block under a
+        /// version header reads as a rendering bug.
+        /// </summary>
+        private static List<VrModChangelogLine> FormatChangelogBlock(VrModReleaseInfo release)
         {
-            var sb = new StringBuilder();
+            string header;
             if (release.PublishedAtUtc.HasValue)
             {
                 // An explicit invariant format, not a locale's date pattern (CA1305): this line is
                 // one row of a changelog and it should scan and sort the same on every machine.
-                sb.Append(FormatVersion(release.Version))
-                  .Append(" — ")
-                  .Append(release.PublishedAtUtc.Value.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
+                header = FormatVersion(release.Version) + " — " +
+                    release.PublishedAtUtc.Value.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
             }
             else
             {
-                sb.Append(FormatVersion(release.Version));
+                header = FormatVersion(release.Version);
             }
 
-            sb.AppendLine();
-            sb.Append(string.IsNullOrEmpty(release.Changelog) ? "(no release notes)" : release.Changelog);
-            return sb.ToString();
+            var block = new List<VrModChangelogLine>
+            {
+                new VrModChangelogLine(VrModChangelogLineKind.Heading, 1, header),
+            };
+
+            if (release.ChangelogLines.Count > 0)
+                block.AddRange(release.ChangelogLines);
+            else
+                block.Add(new VrModChangelogLine(VrModChangelogLineKind.Paragraph, 0, "(no release notes)"));
+
+            return block;
+        }
+
+        /// <summary>What a block will count against the cap: every line's text, plus a newline after each.</summary>
+        private static int ProjectedChars(IReadOnlyList<VrModChangelogLine> block)
+        {
+            var total = 0;
+            foreach (var line in block)
+                total += line.Text.Length + 1;
+
+            return total;
         }
 
         /// <summary>
@@ -994,7 +1021,7 @@ namespace Playnite.VRMods
                 PackageUrl = package.Value.Url,
                 PackageFileName = package.Value.Name,
                 PackageSize = package.Value.Size,
-                Changelog = SanitizeChangelog(body),
+                ChangelogLines = SanitizeChangelogLines(body),
                 // From the raw body, not the filtered one: the digest is something to check, not something
                 // to show, and the display filter removes exactly the lines the digest is written on.
                 PublishedSha256 = ExtractPublishedDigest(body, package.Value.Name),
@@ -1094,14 +1121,14 @@ namespace Playnite.VRMods
         }
 
         /// <summary>
-        /// Sanitizes release notes for display and for the log: line endings normalized to
-        /// <c>\n</c>, tabs replaced (a pasted table must not spread text across a log column),
-        /// outer blank lines trimmed, length capped.
+        /// Sanitizes release notes for display: line endings normalized to <c>\n</c>, tabs replaced
+        /// (a pasted table must not spread text across a log column), outer blank lines trimmed,
+        /// invisible characters removed, reduced to change lines, length capped.
         /// </summary>
-        private static string SanitizeChangelog(string? body)
+        private static IReadOnlyList<VrModChangelogLine> SanitizeChangelogLines(string? body)
         {
             if (string.IsNullOrWhiteSpace(body))
-                return string.Empty;
+                return Array.Empty<VrModChangelogLine>();
 
             var text = body!.Replace("\r\n", "\n").Replace('\r', '\n').Replace('\t', ' ');
 
@@ -1111,14 +1138,31 @@ namespace Playnite.VRMods
             // dialog finds nothing). None of them are wanted in a changelog; all of them are invisible,
             // so the place to remove them is here rather than in the text.
             text = RemoveInvisibleText(text).Replace('\u00A0', ' ').Trim();
-            text = ToChangeMessages(text);
+            var lines = ToChangeLines(text);
 
-            if (text.Length <= MaxChangelogCharsPerRelease)
-                return text;
+            // The cap is on the joined text the projection produces, and the cut lands on a whole
+            // line: the last line that fits is truncated and marked with an ellipsis, and everything
+            // after it is dropped. A caller that fits the lines into a box should not have to know
+            // about an ellipsis added on top of the limit.
+            var budget = MaxChangelogCharsPerRelease;
+            var kept = new List<VrModChangelogLine>(lines.Count);
+            foreach (var line in lines)
+            {
+                var cost = line.Text.Length + 1;
+                if (budget - cost < 0)
+                {
+                    var room = budget - 1; // the ellipsis takes one character of the budget
+                    if (room > 0)
+                        kept.Add(new VrModChangelogLine(line.Kind, line.Level,
+                            line.Text.Substring(0, Math.Min(room, line.Text.Length)).TrimEnd() + "…"));
+                    break;
+                }
 
-            // The cap is on the string this returns, marker included: a caller that fits the text into
-            // a fixed-size box should not have to know about an ellipsis added on top of the limit.
-            return text.Substring(0, MaxChangelogCharsPerRelease - 1).TrimEnd() + "…";
+                budget -= cost;
+                kept.Add(line);
+            }
+
+            return kept;
         }
 
         /// <summary>
@@ -1141,23 +1185,26 @@ namespace Playnite.VRMods
         }
 
         /// <summary>
-        /// Reduces a release body to what the dialog is for: the version and the change messages.
+        /// Reduces a release body to what the dialog is for: the version and the change messages, in
+        /// the shape they were written in.
         ///
         /// A body from GitHub is markdown written by two authors - the release notes a human typed and
         /// the list GitHub generates from the merged PRs - plus the digest block this plugin's release
         /// process appends. Shown as-is, that is roughly a third boilerplate: fenced code, 64-character
-        /// hex, `## What's Changed` headings whose bullets restate the human line above them, and
-        /// `**Full Changelog**: <compare URL>` links. All of it pushed the actual sentences off screen.
+        /// hex, `**Full Changelog**: <compare URL>` links. All of it pushed the actual sentences off screen.
         ///
-        /// Kept: every line that is a change message, with its list marker, emphasis markers, trailing
-        /// "by @author in <url>" tail and bare URLs removed. A message contained in another is kept only
-        /// as the longer one, which is how the conventional-commit line wins ("fix(matching): close the
+        /// Kept: every line that is a change message or a section heading, with its list marker, emphasis
+        /// markers, trailing "by @author in <url>" tail and bare URLs removed. Headings keep their depth so
+        /// the dialog can render "New features" the way GitHub does; the one exception is GitHub's own
+        /// auto-generated "What's Changed" section, whose bullets restate the human lines above and whose
+        /// heading says how the notes were filed, not what changed. A message contained in another is kept
+        /// only as the longer one, which is how the conventional-commit line wins ("fix(matching): close the
         /// name key…" over the human bullet it repeats). Order is never changed and nothing is invented:
         /// a body that is prose stays prose, so a release without bullets loses nothing.
         /// </summary>
-        private static string ToChangeMessages(string text)
+        private static List<VrModChangelogLine> ToChangeLines(string text)
         {
-            var kept = new List<string>();
+            var kept = new List<VrModChangelogLine>();
             var lines = text.Split('\n');
             var inFence = false;
 
@@ -1180,19 +1227,33 @@ namespace Playnite.VRMods
                 if (inFence)
                     continue;
 
-                // Section labels ("## What's Changed", "### New features") say how the notes are filed,
-                // not what changed.
+                // A heading keeps its shape - the dialog renders it the way GitHub does - unless it is
+                // GitHub's own "What's Changed" filing label (see ToChangeLines' remarks).
                 if (line.StartsWith("#", StringComparison.Ordinal))
+                {
+                    var level = 0;
+                    while (level < line.Length && line[level] == '#')
+                        level++;
+
+                    var heading = line.Substring(level).Trim();
+                    if (heading.Length > 0 && !IsBoilerplateHeading(heading))
+                        AddUnlessDuplicate(kept, new VrModChangelogLine(VrModChangelogLineKind.Heading, level, heading));
                     continue;
+                }
 
                 if (IsChecksumNoise(line) || IsContributionCredit(line) || IsBareLink(line))
                     continue;
 
-                var message = IsListMarker(line) ? CleanBullet(line) : raw.TrimEnd();
-                if (string.IsNullOrEmpty(message))
-                    continue;
-
-                AddUnlessDuplicate(kept, message);
+                if (IsListMarker(line))
+                {
+                    var bullet = CleanBullet(line);
+                    if (bullet.Length > 0)
+                        AddUnlessDuplicate(kept, new VrModChangelogLine(VrModChangelogLineKind.Bullet, 0, bullet));
+                }
+                else
+                {
+                    AddUnlessDuplicate(kept, new VrModChangelogLine(VrModChangelogLineKind.Paragraph, 0, raw.TrimEnd()));
+                }
 
                 // Stop once the body has contributed more than the box can show. Nothing past the cap
                 // below is ever displayed, and the collapse in AddUnlessDuplicate compares every message
@@ -1206,20 +1267,32 @@ namespace Playnite.VRMods
                     break;
             }
 
-            return string.Join("\n", kept);
+            return kept;
         }
 
         /// <summary>How often the filter measures what it has kept: the overshoot past the cap is a stride of lines.</summary>
         private const int KeepLengthCheckStride = 16;
 
-        /// <summary>The length <see cref="string.Join"/> will produce for what has been kept, newlines counted.</summary>
-        private static int KeptLength(List<string> kept)
+        /// <summary>The length the flat projection will produce for what has been kept, newlines counted.</summary>
+        private static int KeptLength(List<VrModChangelogLine> kept)
         {
             var total = 0;
-            for (int i = 0; i < kept.Count; i++)
-                total += kept[i].Length + 1;
+            foreach (var line in kept)
+                total += line.Text.Length + 1;
 
             return total;
+        }
+
+        /// <summary>
+        /// GitHub's auto-generated section label ("## What's Changed"). The bullets under it restate the
+        /// human lines above, and the heading itself says how the notes were filed rather than what
+        /// changed - so it is the one heading the filter drops. The curly apostrophe a hand-written
+        /// body sometimes carries counts as the straight one.
+        /// </summary>
+        private static bool IsBoilerplateHeading(string heading)
+        {
+            var text = heading.TrimEnd(':').Trim().Replace('\u2019', '\'');
+            return text.Equals("what's changed", StringComparison.OrdinalIgnoreCase);
         }
 
         /// <summary>
@@ -1299,20 +1372,21 @@ namespace Playnite.VRMods
         }
 
         /// <summary>
-        /// Adds a message unless one already says the same or more, and replaces a kept line this one
+        /// Adds a line unless one already kept says the same or more, and replaces a kept line this one
         /// says more of. Comparison is punctuation- and case-insensitive, and (see
         /// <see cref="CompareForm"/>) blind to the conventional-commit prefix and the "(#123)" tail, so
-        /// the human bullet and GitHub's rewrite of it collapse into the one that carries the type.
+        /// the human bullet and GitHub's rewrite of it collapse into the one that carries the type. The
+        /// line's shape (heading, bullet, paragraph) rides along with whichever wording wins.
         /// </summary>
-        private static void AddUnlessDuplicate(List<string> kept, string message)
+        private static void AddUnlessDuplicate(List<VrModChangelogLine> kept, VrModChangelogLine message)
         {
-            var normalized = CompareForm(message);
+            var normalized = CompareForm(message.Text);
             if (normalized.Length == 0)
                 return;
 
             for (int i = 0; i < kept.Count; i++)
             {
-                var existing = CompareForm(kept[i]);
+                var existing = CompareForm(kept[i].Text);
                 if (existing.Length == 0)
                     continue;
 
@@ -1320,7 +1394,7 @@ namespace Playnite.VRMods
                 {
                     // The same sentence twice: keep the wording that carries more, which in practice is
                     // GitHub's "docs: …" form over the hand-written line without the type.
-                    if (message.Length > kept[i].Length)
+                    if (message.Text.Length > kept[i].Text.Length)
                         kept[i] = message;
                     return;
                 }
