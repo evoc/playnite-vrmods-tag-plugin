@@ -4,10 +4,27 @@
 VR mods, ports and conversions for the games already in your library.
 It reads community-curated sources, matches their listings against
 your games, and asks you about the pairings it finds: nothing is tagged
-until you accept it. Accepted games get a
-`VRMod` tag, the source's own category tags, and a link to the page for it on
-the source that published the match — or that source's own site, when it has no
-page of its own for the game.
+until you accept it. Accepted games get a set of `VRMod`
+category tags — the framework the mod runs on and the features it adds (UEVR,
+full motion, 6DOF, controller support, and so on) — plus a link, per matching
+source, to that source's page for the match, or to the source's own site when
+it has no page of its own for the game.
+
+The whole loop in one picture — the game before the plugin, the check in
+progress, and the same game enriched with `VRMod` tags and source links:
+
+![The scan and the enriched game view](docs/img/quake-enrichment.gif)
+
+> **AI disclosure.** This add-on was built with the help of an AI coding
+> agent (pi) running local open-weight models on the owner's hardware
+> (inference via llama.cpp and Strata, weights from Qwen and Meta's Muse
+> Glimmer). The owner set the goals, made the design decisions, tested
+> every change on a real Playnite library, and reviewed and approved
+> every change. Please review it with that in mind, and report anything
+> that looks wrong.
+>
+> Thanks to the free and open software behind this: pi, llama.cpp,
+> Strata, Qwen (Alibaba) and Muse Glimmer (Meta) — and everyone involved.
 
 ## Features
 
@@ -140,17 +157,64 @@ installer does, zips it, and re-opens the produced archive to verify
 it again. To try a build without packaging, copy the published files to
 `%LOCALAPPDATA%\Playnite\Extensions\<plugin id>\` and restart Playnite.
 
-## Security posture
+## Privacy, security and network use
 
-Everything this plugin reads from the sixteen sources is untrusted input
-that becomes library data, so [SECURITY.md](SECURITY.md) is written
-as a threat model rather than a vulnerability-report policy. In short:
-one HTTP entry point (`BaseVrModParser.FetchStringAsync`); `Links`
-gated by `WebUrl.IsSafeLinkUrl` at every point where one is created or
-merged, so `file:`, `javascript:`, app-URI schemes, `search-ms:` and
-credential-bearing URLs never reach the library; automatic redirects
-off, hops followed explicitly, capped, and only onto the host the plugin
-asked for; `robots.txt` respected; response size, volume and pace capped.
+**What it reads.** From Playnite's library database only: game names (for
+matching), game IDs, the VRMod tags and links the plugin itself wrote (so
+it can skip or clean up its own work), and your accept/reject decisions. It
+does not read store logins, other add-ons' data, or anything outside
+Playnite's database and its own data folder.
+
+**What it sends.** Nothing about you or your library leaves your PC. It
+downloads public mod lists over HTTPS from community-curated catalogue
+sites — for example pcvrcentral.com, pcvrgamer.net, uevr-profiles.com and
+unflatvr.com — and, separately and optionally, checks for its own updates
+on api.github.com and downloads the package from GitHub's release-asset
+hosts. Requests carry no User-Agent header at all (the documented stance
+is below). Downloaded lists are cached in memory for the configured cache
+duration, so most runs make no requests at all; nothing is cached on disk.
+
+The lists themselves are the work of the community curators behind these
+sites; this plugin is a reader on top of their curation, and thanks them
+for it.
+
+**What it keeps.** Its own add-on data folder only: settings including
+your decisions, source health, the update log, and downloaded update
+packages. All of it stays on your PC.
+
+**What it writes.** Only `VRMod` tags, category tags and links on your
+games — and only for matches you accepted in the review dialog (or, for
+previously accepted matches, the auto-apply documented in the settings).
+Removals take off only the plugin's own tags and links.
+
+**Treating the sites as untrusted.** Everything read from the sources is
+untrusted input that becomes library data, so [SECURITY.md](SECURITY.md)
+is written as a threat model rather than a vulnerability-report policy.
+In short:
+
+- One HTTP entry point (`BaseVrModParser.FetchStringAsync`); automatic
+  redirects off, hops followed explicitly, capped, and only onto the host
+  the plugin asked for.
+- `Links` gated by `WebUrl.IsSafeLinkUrl` everywhere one is created or
+  merged, so `file:`, `javascript:`, app-URI schemes, `search-ms:` and
+  credential-bearing URLs never reach the library.
+- Response size, volume and pace capped; downloaded text is never
+  executed; release notes are never evaluated as markup; update packages
+  are verified by size and SHA-256 before install.
+- **robots.txt, the documented stance:** each host's robots file is read
+  once per process and its `Crawl-delay` is honoured as a minimum spacing
+  between requests (capped, so one slow host cannot stall a scan). Path
+  rules (`Disallow`) are read as information about a site's intent and
+  deliberately not enforced: those records are written for generic search
+  crawlers, and enforcing them would silently switch sources off.
+  Requests carry no User-Agent, so per RFC 9309 only records written for
+  `User-agent: *` apply; where applicable records disagree, the largest
+  delay wins.
+
+**Supply chain.** Releases are reproducible and gated: committed package
+lockfiles with SHA-512 content hashes, locked-mode restore in CI,
+vulnerable-package and code-analysis gates that run before a tag exists,
+and a release workflow that refuses to publish if any gate fails.
 
 ## Related projects
 
